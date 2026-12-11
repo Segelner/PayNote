@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>PayNote｜出國記帳・代購分帳・信用卡對帳</title>
+  <!-- 手機桌面 App 圖示與全螢幕設定（請將下載的 icon.png 放在與 index.html 同一資料夾） -->
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PayNote">
+  <meta name="theme-color" content="#0d9488">
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter & Noto Sans TC -->
@@ -116,7 +123,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 id="header-app-name" class="font-bold text-slate-800 text-base sm:text-lg leading-tight truncate">PayNote</h1>
-            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.3</span>
+            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.5</span>
           </div>
           <p id="header-app-subtitle" class="text-[11px] text-slate-500 hidden sm:block truncate">出國記帳・代購分帳・信用卡對帳</p>
         </div>
@@ -167,7 +174,7 @@
     const APP_CONFIG = {
       appName: 'PayNote',                      // App 名稱（同步更新網頁標題、Logo、PDF/Excel 報表）
       subtitle: '出國記帳・代購分帳・信用卡對帳',   // 副標題
-      version: 'v0.3'                          // 版本號（方便確認朋友是否已更新至最新版）
+      version: 'v0.5'                          // 版本號（方便確認朋友是否已更新至最新版）
     };
 
     // 套用集中設定至頁面抬頭
@@ -236,13 +243,46 @@
     const CATEGORIES = [
       { id: '食', label: '食', color: '#f97316', bg: 'bg-orange-100 text-orange-700', icon: 'fa-utensils' },
       { id: '衣', label: '衣', color: '#ec4899', bg: 'bg-pink-100 text-pink-700', icon: 'fa-shirt' },
-      { id: '住', label: '住', color: '#8b5cf6', bg: 'bg-violet-100 text-violet-700', icon: 'fa-bed' },
-      { id: '行', label: '行', color: '#0ea5e9', bg: 'bg-sky-100 text-sky-700', icon: 'fa-train-subway' },
+      { id: '住/行', label: '住/行', color: '#0ea5e9', bg: 'bg-sky-100 text-sky-700', icon: 'fa-train-subway' },
       { id: '育', label: '育', color: '#10b981', bg: 'bg-emerald-100 text-emerald-700', icon: 'fa-ticket' },
-      { id: '樂', label: '樂', color: '#eab308', bg: 'bg-amber-100 text-amber-700', icon: 'fa-bag-shopping' }
+      { id: '樂', label: '樂', color: '#eab308', bg: 'bg-amber-100 text-amber-700', icon: 'fa-bag-shopping' },
+      { id: '藥妝', label: '藥妝', color: '#8b5cf6', bg: 'bg-violet-100 text-violet-700', icon: 'fa-pills' },
+      { id: '其他', label: '其他', color: '#64748b', bg: 'bg-slate-100 text-slate-700', icon: 'fa-ellipsis' }
     ];
 
-    const CURRENCIES = ['JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'GBP', 'AUD', 'SGD'];
+    function normalizeCategory(cat) {
+      const s = String(cat || '').trim();
+      if (s === '住' || s === '行' || s === '住行') return '住/行';
+      if (CATEGORIES.some(c => c.id === s)) return s;
+      return '其他';
+    }
+
+    const CURRENCIES = ['TWD', 'JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'GBP', 'AUD', 'SGD'];
+
+    const DEFAULT_CURRENCY_RATES = {
+      TWD: 1,
+      JPY: 0.21,
+      KRW: 0.023,
+      USD: 32.5,
+      EUR: 35.0,
+      THB: 0.92,
+      HKD: 4.18,
+      GBP: 41.0,
+      AUD: 21.0,
+      SGD: 24.0
+    };
+
+    function getTripCurrencyRate(trip, currency) {
+      const cur = (currency || trip?.currency || 'JPY').toUpperCase();
+      if (cur === 'TWD') return 1;
+      if (trip?.currencyRates && trip.currencyRates[cur] > 0) {
+        return Number(trip.currencyRates[cur]);
+      }
+      if (trip && cur === trip.currency && Number(trip.estRate) > 0) {
+        return Number(trip.estRate);
+      }
+      return DEFAULT_CURRENCY_RATES[cur] || Number(trip?.estRate) || 1;
+    }
 
     // 四種結算類型（含他人代墊）：
     // 'foreign_direct' = 🪙 外幣直扣（現金/外幣帳戶/ICOCA，依換匯匯率直接結算）
@@ -322,6 +362,7 @@
         endDate: '2026-10-19',
         currency: 'JPY',
         estRate: 0.215,
+        currencyRates: { JPY: 0.215, KRW: 0.023, USD: 32.5, EUR: 35.0 },
         paymentMethods: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS)),
         proxyPeople: ['媽媽', '同事小美', '阿哲'],
         paidStatus: { '媽媽': false, '同事小美': true, '阿哲': false },
@@ -340,7 +381,7 @@
             adjustMode: 'none',
             adjustFactor: 1,
             taxDiscountNote: '',
-            defaultPersonalCategory: '行',
+            defaultPersonalCategory: '住/行',
             proxyItems: [],
             personalItems: []
           },
@@ -415,7 +456,7 @@
             adjustMode: 'none',
             adjustFactor: 1,
             taxDiscountNote: '',
-            defaultPersonalCategory: '樂',
+            defaultPersonalCategory: '藥妝',
             proxyItems: [
               { id: 'pi_4', name: 'EVE 止痛藥 60錠', person: '媽媽', originalPrice: 1580 }
             ],
@@ -426,7 +467,8 @@
             date: '2026-10-16',
             store: '環球影城門票（阿哲先幫我刷台幣，示範互抵）',
             paidBy: '阿哲',
-            totalForeign: 0,
+            currency: 'TWD',
+            totalForeign: 3200,
             paymentMethod: '他人代墊',
             billTwd: 3200,
             feeTwd: 0,
@@ -454,12 +496,29 @@
           if (parsed && Array.isArray(parsed.trips)) {
             parsed.trips.forEach(t => {
               t.paymentMethods = normalizePaymentMethods(t.paymentMethods);
+              if (!t.currencyRates || typeof t.currencyRates !== 'object') {
+                t.currencyRates = {};
+              }
+              if (t.currency && t.currency !== 'TWD' && !t.currencyRates[t.currency]) {
+                t.currencyRates[t.currency] = Number(t.estRate) || DEFAULT_CURRENCY_RATES[t.currency] || 0.21;
+              }
               if (!t.paidStatus) t.paidStatus = {};
               if (!t.proxyReceived) t.proxyReceived = {};
               if (!Array.isArray(t.proxyPeople)) t.proxyPeople = [];
               if (!Array.isArray(t.receipts)) t.receipts = [];
               t.receipts.forEach(r => {
                 if (!r.paidBy) r.paidBy = 'ME';
+                if (!r.currency) {
+                  r.currency = (r.paidBy !== 'ME' && (!r.totalForeign || Number(r.totalForeign) === 0) && Number(r.billTwd) > 0)
+                    ? 'TWD'
+                    : (t.currency || 'JPY');
+                }
+                r.defaultPersonalCategory = normalizeCategory(r.defaultPersonalCategory || '樂');
+                if (Array.isArray(r.personalItems)) {
+                  r.personalItems.forEach(pi => {
+                    pi.category = normalizeCategory(pi.category || r.defaultPersonalCategory);
+                  });
+                }
               });
             });
             return parsed;
@@ -491,6 +550,7 @@
     // 暫存編輯草稿（掛載至 window 以支援表單 inline 事件）
     window.draftReceipt = null;
     let draftPaymentMethods = [];
+    let draftCurrencyRates = {};
     let smartImportState = {
       mode: 'ai', // 'ai' | 'excel'
       targetTripId: null,
@@ -585,25 +645,36 @@
       dot.title = hasKey ? '已設定您的 Gemini API 金鑰' : '尚未設定 AI 金鑰';
     }
 
-    // 核心收據計算引擎（支援三模式支付、他人代墊、免稅/折扣折算、手續費分攤）
+    // 核心收據計算引擎（支援多幣別/台幣消費、三模式支付、他人代墊、免稅/折扣折算、手續費分攤）
     function calculateReceipt(receipt, trip) {
-      const totalForeign = Math.max(0, Number(receipt.totalForeign) || 0);
+      const currency = (receipt.currency || trip.currency || 'JPY').toUpperCase();
+      const isTwd = currency === 'TWD';
+      const rawTotalForeign = Math.max(0, Number(receipt.totalForeign) || 0);
       const paidBy = (receipt.paidBy && receipt.paidBy !== 'ME') ? String(receipt.paidBy).trim() : 'ME';
       const isPaidByOther = paidBy !== 'ME';
       const pmConfig = getPaymentMethodConfig(trip, receipt.paymentMethod);
       const paymentType = isPaidByOther ? 'paid_by_other' : pmConfig.type;
-      const estRate = Number(trip.estRate) || 0.21;
+      const curEstRate = getTripCurrencyRate(trip, currency);
       const hasBillTwd = receipt.billTwd !== null && receipt.billTwd !== undefined && receipt.billTwd !== '' && !isNaN(Number(receipt.billTwd));
       const billTwd = hasBillTwd ? Number(receipt.billTwd) : 0;
       const feeTwd = Math.max(0, Number(receipt.feeTwd) || 0);
       const includeFeeInProxy = receipt.includeFeeInProxy !== false;
 
-      let isReconciled = false;
-      let effectiveRate = estRate;
-      let proxyRate = estRate;
-      let totalTwd = totalForeign * estRate;
+      // 若為台幣消費且舊資料只填在 billTwd，自動相容
+      const totalForeign = (isTwd && rawTotalForeign === 0 && hasBillTwd) ? billTwd : rawTotalForeign;
 
-      if (isPaidByOther) {
+      let isReconciled = false;
+      let effectiveRate = curEstRate;
+      let proxyRate = curEstRate;
+      let totalTwd = totalForeign * curEstRate;
+
+      if (isTwd) {
+        // 台幣消費：無論現金、信用卡或他人代墊，直接 1:1 結算，免外幣對帳
+        isReconciled = true;
+        effectiveRate = 1;
+        proxyRate = 1;
+        totalTwd = totalForeign + feeTwd;
+      } else if (isPaidByOther) {
         if (hasBillTwd) {
           isReconciled = true;
           totalTwd = billTwd + feeTwd;
@@ -611,39 +682,39 @@
           proxyRate = effectiveRate;
         } else {
           isReconciled = false;
-          totalTwd = totalForeign * estRate;
-          effectiveRate = estRate;
-          proxyRate = estRate;
+          totalTwd = totalForeign * curEstRate;
+          effectiveRate = curEstRate;
+          proxyRate = curEstRate;
         }
       } else if (paymentType === 'foreign_direct') {
         isReconciled = true;
-        effectiveRate = pmConfig.customRate || estRate;
+        effectiveRate = (currency === trip.currency && pmConfig.customRate) ? pmConfig.customRate : curEstRate;
         proxyRate = effectiveRate;
         totalTwd = totalForeign * effectiveRate;
       } else if (paymentType === 'instant_twd') {
         if (hasBillTwd) {
           isReconciled = true;
           totalTwd = billTwd + feeTwd;
-          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : estRate;
-          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : estRate);
+          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : curEstRate;
+          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : curEstRate);
         } else {
           isReconciled = false;
-          totalTwd = totalForeign * estRate;
-          effectiveRate = estRate;
-          proxyRate = estRate;
+          totalTwd = totalForeign * curEstRate;
+          effectiveRate = curEstRate;
+          proxyRate = curEstRate;
         }
       } else {
-        // credit card
+        // credit card (外幣刷卡)
         if (hasBillTwd) {
           isReconciled = true;
           totalTwd = billTwd + feeTwd;
-          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : estRate;
-          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : estRate);
+          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : curEstRate;
+          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : curEstRate);
         } else {
           isReconciled = false;
-          totalTwd = totalForeign * estRate;
-          effectiveRate = estRate;
-          proxyRate = estRate;
+          totalTwd = totalForeign * curEstRate;
+          effectiveRate = curEstRate;
+          proxyRate = curEstRate;
         }
       }
 
@@ -700,7 +771,7 @@
           : item.adjustedForeign * effectiveRate;
         personalBreakdown.push({
           name: item.name || receipt.store,
-          category: item.category || receipt.defaultPersonalCategory || '樂',
+          category: normalizeCategory(item.category || receipt.defaultPersonalCategory || '樂'),
           foreignAmount: item.adjustedForeign,
           originalPrice: item.originalPrice,
           twd: shareTwd
@@ -712,7 +783,7 @@
         const remTwd = Math.max(0, personalTwdTotal - usedTwd);
         personalBreakdown.push({
           name: personalItems.length > 0 ? '其餘個人消費' : receipt.store,
-          category: receipt.defaultPersonalCategory || '樂',
+          category: normalizeCategory(receipt.defaultPersonalCategory || '樂'),
           foreignAmount: remainingPersonalForeign,
           originalPrice: remainingPersonalForeign,
           twd: remTwd
@@ -720,6 +791,8 @@
       }
 
       return {
+        currency,
+        isTwd,
         paidBy,
         isPaidByOther,
         paymentType,
@@ -776,18 +849,20 @@
         personalTotalTwd += calc.personalTwdTotal;
         proxyTotalTwd += calc.proxyTwdSum;
 
-        if (calc.paymentType === 'credit' && !calc.isReconciled) {
+        if (calc.paymentType === 'credit' && !calc.isTwd && !calc.isReconciled) {
           unreconciledCount++;
         }
 
         calc.personalBreakdown.forEach(item => {
-          const cat = categoryTotals[item.category] !== undefined ? item.category : '樂';
+          const cat = normalizeCategory(item.category);
           categoryTotals[cat] += item.twd;
           categoryItems[cat].push({
             receiptId: r.id,
             date: r.date || '',
             store: r.store || '',
             name: item.name || r.store || '',
+            currency: calc.currency,
+            isTwd: calc.isTwd,
             paymentMethod: calc.isPaidByOther ? `🤝 ${calc.paidBy}代墊` : (r.paymentMethod || ''),
             foreignAmount: item.foreignAmount || 0,
             twd: item.twd || 0,
@@ -803,6 +878,8 @@
             date: r.date,
             store: r.store,
             name: item.name,
+            currency: calc.currency,
+            isTwd: calc.isTwd,
             originalPrice: item.originalPrice,
             adjustedForeign: item.adjustedForeign,
             appliedFactor: calc.appliedFactor,
@@ -824,6 +901,8 @@
             receiptId: r.id,
             date: r.date,
             store: r.store,
+            currency: calc.currency,
+            isTwd: calc.isTwd,
             category: r.defaultPersonalCategory || '樂',
             foreignAmount: calc.totalForeign,
             rate: calc.effectiveRate,
@@ -1442,7 +1521,8 @@
           ${sorted.map(r => {
             const calc = calculateReceipt(r, trip);
             const pmMeta = PAYMENT_TYPE_META[calc.paymentType] || PAYMENT_TYPE_META.credit;
-            const catObj = CATEGORIES.find(c => c.id === (r.defaultPersonalCategory || '樂')) || CATEGORIES[5];
+            const normCat = normalizeCategory(r.defaultPersonalCategory || '樂');
+            const catObj = CATEGORIES.find(c => c.id === normCat) || CATEGORIES[CATEGORIES.length - 1];
 
             return `
               <div class="bg-white rounded-2xl border border-slate-200/80 hover:border-brand-300 p-4 shadow-xs transition">
@@ -1454,13 +1534,19 @@
                         ? `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold bg-rose-50 text-rose-700 border-rose-200">🤝 ${escapeHtml(calc.paidBy)} 幫我代墊</span>`
                         : `<span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${pmMeta.badgeClass}">${escapeHtml(r.paymentMethod)}</span>`
                       }
-                      ${calc.paymentType === 'credit'
+                      ${calc.isTwd
+                        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-semibold">🇹🇼 台幣結算</span>`
+                        : (calc.currency !== trip.currency
+                            ? `<span class="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200/80 text-[10px] font-bold">${escapeHtml(calc.currency)}</span>`
+                            : '')
+                      }
+                      ${!calc.isTwd && calc.paymentType === 'credit'
                         ? (calc.isReconciled
                             ? `<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold">已對帳 (${fmtRate(calc.effectiveRate)})</span>`
                             : `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-semibold">預估匯率</span>`)
-                        : (calc.isPaidByOther
+                        : (!calc.isTwd && calc.isPaidByOther
                             ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${calc.isReconciled ? '台幣結算' : '外幣預估'}</span>`
-                            : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${pmMeta.label}</span>`)
+                            : (!calc.isTwd ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${pmMeta.label}</span>` : ''))
                       }
                       ${r.adjustMode && r.adjustMode !== 'none'
                         ? `<span class="px-2 py-0.5 rounded-md bg-fuchsia-50 text-fuchsia-700 text-[10px] font-semibold"><i class="fa-solid fa-percent mr-0.5"></i>${escapeHtml(r.taxDiscountNote || '免稅/折扣折算')}</span>`
@@ -1487,8 +1573,8 @@
 
                   <div class="text-right shrink-0 flex flex-col items-end justify-between">
                     <div>
-                      ${calc.totalForeign > 0 ? `<p class="font-bold text-slate-800 text-sm sm:text-base">${escapeHtml(trip.currency)} ${fmtNum(calc.totalForeign)}</p>` : ''}
-                      <p class="${calc.totalForeign > 0 ? 'text-xs font-semibold text-brand-700' : 'font-bold text-brand-700 text-sm sm:text-base'}">NT$ ${fmtTWD(calc.totalTwd)}</p>
+                      ${!calc.isTwd && calc.totalForeign > 0 ? `<p class="font-bold text-slate-800 text-sm sm:text-base">${escapeHtml(calc.currency)} ${fmtNum(calc.totalForeign)}</p>` : ''}
+                      <p class="${!calc.isTwd && calc.totalForeign > 0 ? 'text-xs font-semibold text-brand-700' : 'font-bold text-brand-700 text-sm sm:text-base'}">NT$ ${fmtTWD(calc.totalTwd)}</p>
                     </div>
                     <div class="flex items-center gap-1 mt-2">
                       <button onclick="openReceiptModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 text-xs font-semibold transition">
@@ -1513,7 +1599,11 @@
         .filter(m => m.type === 'credit')
         .map(m => m.name);
 
-      const creditReceipts = (trip.receipts || []).filter(r => (!r.paidBy || r.paidBy === 'ME') && getPaymentMethodType(trip, r.paymentMethod) === 'credit');
+      // 僅列出「我先刷、非台幣(TWD)、且屬於信用卡對帳」的外幣消費
+      const creditReceipts = (trip.receipts || []).filter(r => {
+        const cur = (r.currency || trip.currency || 'JPY').toUpperCase();
+        return (!r.paidBy || r.paidBy === 'ME') && cur !== 'TWD' && getPaymentMethodType(trip, r.paymentMethod) === 'credit';
+      });
       const filtered = creditReceipts.filter(r => {
         const calc = calculateReceipt(r, trip);
         if (reconcileFilterCard !== 'ALL' && r.paymentMethod !== reconcileFilterCard) return false;
@@ -1526,7 +1616,7 @@
         <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-bold text-slate-800 text-sm sm:text-base">信用卡帳單核銷（僅顯示「💳 信用卡對帳」類消費）</h3>
+              <h3 class="font-bold text-slate-800 text-sm sm:text-base">信用卡外幣帳單核銷（台幣刷卡已自動 1:1 結算）</h3>
               <p class="text-xs text-slate-500">補填帳單台幣與國外交易手續費後，整張收據的個人花費與代購請款金額會自動精準重算。</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -1568,14 +1658,14 @@
                     </div>
                     <div class="text-right">
                       <span class="text-xs text-slate-400">刷卡外幣</span>
-                      <p class="font-bold text-slate-800">${escapeHtml(trip.currency)} ${fmtNum(calc.totalForeign)}</p>
+                      <p class="font-bold text-slate-800">${escapeHtml(calc.currency)} ${fmtNum(calc.totalForeign)}</p>
                     </div>
                   </div>
 
                   <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end bg-slate-50 p-3 rounded-xl">
                     <div class="sm:col-span-4">
                       <label class="block text-[11px] font-semibold text-slate-600 mb-1">帳單台幣金額 (NT$)</label>
-                      <input id="rec-bill-${r.id}" type="number" step="0.01" value="${billVal}" placeholder="例：${Math.round(calc.totalForeign * trip.estRate)}"
+                      <input id="rec-bill-${r.id}" type="number" step="0.01" value="${billVal}" placeholder="例：${Math.round(calc.totalForeign * getTripCurrencyRate(trip, calc.currency))}"
                              class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500">
                     </div>
                     <div class="sm:col-span-3">
@@ -1709,7 +1799,7 @@
                             </div>
                             <div class="text-right shrink-0">
                               <p class="font-bold text-slate-800">+NT$ ${fmtTWD(it.twd)}</p>
-                              <p class="text-[10px] text-slate-400">${escapeHtml(trip.currency)} ${fmtNum(it.adjustedForeign)} × ${fmtRate(it.rate)}</p>
+                              <p class="text-[10px] text-slate-400">${it.isTwd ? '台幣直接結算' : `${escapeHtml(it.currency || trip.currency)} ${fmtNum(it.adjustedForeign)} × ${fmtRate(it.rate)}`}</p>
                             </div>
                           </div>
                         `;
@@ -1731,8 +1821,8 @@
                           </div>
                           <div class="text-right shrink-0">
                             <p class="font-bold text-rose-600">−NT$ ${fmtTWD(it.twd)}</p>
-                            ${it.foreignAmount > 0
-                              ? `<p class="text-[10px] text-slate-400">${escapeHtml(trip.currency)} ${fmtNum(it.foreignAmount)} × ${fmtRate(it.rate)}</p>`
+                            ${!it.isTwd && it.foreignAmount > 0
+                              ? `<p class="text-[10px] text-slate-400">${escapeHtml(it.currency || trip.currency)} ${fmtNum(it.foreignAmount)} × ${fmtRate(it.rate)}</p>`
                               : `<p class="text-[10px] text-slate-400">台幣直接結算</p>`}
                           </div>
                         </div>
@@ -1818,12 +1908,17 @@
       if (group.items.length > 0) {
         lines.push(`▶ 我幫你代購／先付（共 NT$ ${fmtTWD(group.receivableTwd)}）：`);
         group.items.forEach((it, idx) => {
+          const itemCur = it.currency || trip.currency;
           const hasAdj = Math.abs(it.appliedFactor - 1) > 0.001;
-          const priceDesc = hasAdj
-            ? `${trip.currency} ${fmtNum(it.originalPrice)} → 免稅/折算 ${fmtNum(it.adjustedForeign)}`
-            : `${trip.currency} ${fmtNum(it.adjustedForeign)}`;
           lines.push(`${idx + 1}. ${it.name}（${it.date} ${it.store}）`);
-          lines.push(`   ${priceDesc} × ${fmtRate(it.rate)} ＝ NT$ ${fmtTWD(it.twd)}`);
+          if (it.isTwd) {
+            lines.push(`   台幣 NT$ ${fmtTWD(it.twd)}`);
+          } else {
+            const priceDesc = hasAdj
+              ? `${itemCur} ${fmtNum(it.originalPrice)} → 免稅/折算 ${fmtNum(it.adjustedForeign)}`
+              : `${itemCur} ${fmtNum(it.adjustedForeign)}`;
+            lines.push(`   ${priceDesc} × ${fmtRate(it.rate)} ＝ NT$ ${fmtTWD(it.twd)}`);
+          }
         });
       }
 
@@ -1831,8 +1926,9 @@
         if (group.items.length > 0) lines.push('');
         lines.push(`▶ 你幫我代墊（共 NT$ ${fmtTWD(group.payableTwd)}）：`);
         group.payableItems.forEach((it, idx) => {
-          const calcDesc = it.foreignAmount > 0
-            ? `${trip.currency} ${fmtNum(it.foreignAmount)} × ${fmtRate(it.rate)} ＝ NT$ ${fmtTWD(it.twd)}`
+          const itemCur = it.currency || trip.currency;
+          const calcDesc = (!it.isTwd && it.foreignAmount > 0)
+            ? `${itemCur} ${fmtNum(it.foreignAmount)} × ${fmtRate(it.rate)} ＝ NT$ ${fmtTWD(it.twd)}`
             : `台幣 NT$ ${fmtTWD(it.twd)}`;
           lines.push(`${idx + 1}. ${it.store}（${it.date}）`);
           lines.push(`   ${calcDesc}`);
@@ -1874,7 +1970,7 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col items-center justify-center">
-            <h3 class="font-bold text-slate-800 text-sm self-start mb-3">食衣住行育樂佔比</h3>
+            <h3 class="font-bold text-slate-800 text-sm self-start mb-3">各分類消費佔比</h3>
             <div class="relative w-52 h-52">
               <canvas id="category-chart"></canvas>
               <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
@@ -1887,7 +1983,7 @@
           <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
             <div class="flex items-center justify-between gap-2 mb-3">
               <div>
-                <h3 class="font-bold text-slate-800 text-sm">六大分類小計（含他人代墊・不含代購）</h3>
+                <h3 class="font-bold text-slate-800 text-sm">消費分類小計（含他人代墊・不含代購）</h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">點擊任一分類即可展開查看該類別底下的所有消費明細</p>
               </div>
               <button type="button" onclick="toggleAllStatCategories()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold transition shrink-0">
@@ -1938,7 +2034,7 @@
                                 <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
                                   ${showSubName ? `<span class="text-brand-700 font-medium">${escapeHtml(it.name)}</span><span>・</span>` : ''}
                                   <span>${escapeHtml(it.paymentMethod)}</span>
-                                  ${it.foreignAmount > 0 ? `<span>・${escapeHtml(trip.currency)} ${fmtNum(it.foreignAmount)}</span>` : ''}
+                                  ${!it.isTwd && it.foreignAmount > 0 ? `<span>・${escapeHtml(it.currency || trip.currency)} ${fmtNum(it.foreignAmount)}</span>` : ''}
                                 </div>
                               </div>
                               <div class="flex items-center gap-2 shrink-0">
@@ -2033,9 +2129,14 @@
     // ==========================================
     window.openTripModal = function(tripId = null) {
       const editing = tripId ? appState.trips.find(t => t.id === tripId) : null;
-      draftPaymentMethods = editing
+      draftPaymentMethods = (editing
         ? normalizePaymentMethods(editing.paymentMethods)
-        : JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS));
+        : JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS))
+      ).map(pm => ({ ...pm, _origName: pm.name }));
+
+      draftCurrencyRates = editing && editing.currencyRates
+        ? { ...editing.currencyRates }
+        : { JPY: 0.21 };
 
       const today = new Date().toISOString().slice(0, 10);
 
@@ -2050,7 +2151,7 @@
         <div class="p-5 overflow-y-auto space-y-4">
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">行程名稱 *</label>
-            <input id="trip-name" type="text" value="${escapeHtml(editing ? editing.name : '')}" placeholder="例：2026 東京賞楓五日遊"
+            <input id="trip-name" type="text" value="${escapeHtml(editing ? editing.name : '')}" placeholder="例：2026 日韓雙國七日遊"
                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
           </div>
 
@@ -2069,15 +2170,32 @@
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">當地幣別</label>
-              <select id="trip-currency" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
-                ${CURRENCIES.map(c => `<option value="${c}" ${(editing ? editing.currency : 'JPY') === c ? 'selected' : ''}>${c}</option>`).join('')}
+              <label class="block text-xs font-semibold text-slate-600 mb-1">主要當地幣別（記帳時可自由切換多國幣別／台幣）</label>
+              <select id="trip-currency" onchange="onTripPrimaryCurrencyChange(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                ${CURRENCIES.filter(c => c !== 'TWD').map(c => `<option value="${c}" ${(editing ? editing.currency : 'JPY') === c ? 'selected' : ''}>${c}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">旅途預估匯率（1外幣=台幣）</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">主要幣別預估匯率（1外幣=台幣）</label>
               <input id="trip-rate" type="number" step="0.0001" value="${editing ? editing.estRate : 0.21}"
                      class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+            </div>
+          </div>
+
+          <!-- 跨國多幣別匯率設定 -->
+          <div class="p-3 rounded-2xl bg-violet-50/50 border border-violet-200/70 space-y-2">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-bold text-violet-900"><i class="fa-solid fa-coins text-violet-600 mr-1"></i>跨國旅程：額外幣別預估匯率（選填）</p>
+              <span class="text-[10px] text-violet-700">🇹🇼 TWD 台幣已自動支援</span>
+            </div>
+            <div id="trip-extra-rates-list" class="flex flex-wrap gap-1.5"></div>
+            <div class="flex gap-1.5">
+              <select id="new-rate-cur" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                ${CURRENCIES.filter(c => c !== 'TWD').map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+              <input id="new-rate-val" type="number" step="0.0001" placeholder="匯率 (如 0.023)"
+                     class="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs">
+              <button type="button" onclick="addDraftCurrencyRate()" class="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shrink-0">加入幣別</button>
             </div>
           </div>
 
@@ -2087,20 +2205,20 @@
                    class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm">
           </div>
 
-          <!-- 三模式支付方式設定 -->
+          <!-- 三模式支付方式設定（名稱可直接修改） -->
           <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
             <div>
-              <p class="text-xs font-bold text-slate-700">支付方式與結算模式設定</p>
-              <p class="text-[11px] text-slate-500 mt-0.5">🪙 外幣直扣（現金/外幣戶/ICOCA）・⚡ 即時台幣（全支付）・💳 信用卡對帳</p>
+              <p class="text-xs font-bold text-slate-700">支付方式與信用卡設定（名稱可直接點擊修改）</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">同一張信用卡可同時記台灣台幣與國外外幣消費，無須重複建立兩張卡！</p>
             </div>
-            <div id="trip-pm-list" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+            <div id="trip-pm-list" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
             <div class="flex flex-wrap sm:flex-nowrap gap-1.5 pt-1">
-              <input id="new-pm-name" type="text" placeholder="新增支付工具（如：西瓜卡、永豐大戶）"
+              <input id="new-pm-name" type="text" placeholder="新增信用卡或支付工具（如：玉山熊卡、永豐大戶）"
                      class="flex-1 min-w-[140px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
               <select id="new-pm-type" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                <option value="credit">💳 信用卡對帳</option>
                 <option value="foreign_direct">🪙 外幣直扣</option>
                 <option value="instant_twd">⚡ 即時台幣</option>
-                <option value="credit">💳 信用卡對帳</option>
               </select>
               <button type="button" onclick="addDraftPaymentMethod()" class="px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shrink-0">新增</button>
             </div>
@@ -2114,6 +2232,44 @@
       `);
 
       renderDraftPaymentMethods();
+      renderDraftCurrencyRates();
+    };
+
+    window.onTripPrimaryCurrencyChange = function(cur) {
+      const rateEl = document.getElementById('trip-rate');
+      if (rateEl && DEFAULT_CURRENCY_RATES[cur]) {
+        rateEl.value = draftCurrencyRates[cur] || DEFAULT_CURRENCY_RATES[cur];
+      }
+    };
+
+    function renderDraftCurrencyRates() {
+      const box = document.getElementById('trip-extra-rates-list');
+      if (!box) return;
+      const entries = Object.entries(draftCurrencyRates).filter(([c]) => c !== 'TWD');
+      if (entries.length === 0) {
+        box.innerHTML = `<span class="text-[11px] text-slate-400">尚未設定其他幣別，記帳切換幣別時會自動套用預設參考匯率。</span>`;
+        return;
+      }
+      box.innerHTML = entries.map(([cur, rate]) => `
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-violet-200 text-xs">
+          <span class="font-bold text-violet-800">${escapeHtml(cur)}</span>
+          <input type="number" step="0.0001" value="${rate}" onchange="draftCurrencyRates['${cur}']=Number(this.value)||${DEFAULT_CURRENCY_RATES[cur] || 1}"
+                 class="w-16 px-1.5 py-0.5 rounded border border-slate-200 text-[11px] text-center font-mono">
+          <button type="button" onclick="delete draftCurrencyRates['${cur}']; renderDraftCurrencyRates();" class="text-slate-400 hover:text-rose-500">
+            <i class="fa-solid fa-xmark text-[10px]"></i>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    window.addDraftCurrencyRate = function() {
+      const cur = document.getElementById('new-rate-cur')?.value;
+      const valInp = document.getElementById('new-rate-val');
+      const val = Number(valInp?.value) || DEFAULT_CURRENCY_RATES[cur] || 1;
+      if (!cur) return;
+      draftCurrencyRates[cur] = val;
+      if (valInp) valInp.value = '';
+      renderDraftCurrencyRates();
     };
 
     function renderDraftPaymentMethods() {
@@ -2121,7 +2277,9 @@
       if (!box) return;
       box.innerHTML = draftPaymentMethods.map((pm, idx) => `
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 bg-white p-2 rounded-xl border border-slate-200">
-          <span class="text-xs font-semibold text-slate-700 flex-1 min-w-[100px] truncate px-1">${escapeHtml(pm.name)}</span>
+          <input type="text" value="${escapeHtml(pm.name)}" oninput="updateDraftPmName(${idx}, this.value)"
+                 placeholder="輸入支付名稱"
+                 class="text-xs font-semibold text-slate-700 flex-1 min-w-[110px] px-2 py-1 rounded-lg border border-transparent hover:border-slate-200 focus:border-brand-400 focus:bg-brand-50/30 focus:outline-none">
           <select onchange="updateDraftPmType(${idx}, this.value)" class="px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-slate-50 font-semibold">
             <option value="foreign_direct" ${pm.type === 'foreign_direct' ? 'selected' : ''}>🪙 外幣直扣</option>
             <option value="instant_twd" ${pm.type === 'instant_twd' ? 'selected' : ''}>⚡ 即時台幣</option>
@@ -2140,12 +2298,17 @@
       `).join('');
     }
 
+    window.updateDraftPmName = function(idx, name) {
+      if (!draftPaymentMethods[idx]) return;
+      draftPaymentMethods[idx].name = name;
+    };
+
     window.addDraftPaymentMethod = function() {
       const nameEl = document.getElementById('new-pm-name');
       const typeEl = document.getElementById('new-pm-type');
       const name = (nameEl?.value || '').trim();
       if (!name) return;
-      draftPaymentMethods.push({ name, type: typeEl?.value || 'credit', customRate: null });
+      draftPaymentMethods.push({ name, type: typeEl?.value || 'credit', customRate: null, _origName: null });
       nameEl.value = '';
       renderDraftPaymentMethods();
     };
@@ -2184,6 +2347,25 @@
       const peopleRaw = document.getElementById('trip-people')?.value || '';
       const proxyPeople = peopleRaw.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
 
+      // 清理支付方式並建立改名對照表
+      const renameMap = {};
+      const cleanedPms = draftPaymentMethods
+        .map(pm => {
+          const trimmed = (pm.name || '').trim();
+          if (pm._origName && trimmed && pm._origName !== trimmed) {
+            renameMap[pm._origName] = trimmed;
+          }
+          return { name: trimmed, type: pm.type, customRate: pm.customRate ?? null };
+        })
+        .filter(pm => pm.name);
+
+      if (cleanedPms.length === 0) {
+        showToast('至少需保留一種有效的支付方式名稱', 'error');
+        return;
+      }
+
+      const finalRates = { ...draftCurrencyRates, [currency]: estRate };
+
       if (tripId) {
         const t = appState.trips.find(x => x.id === tripId);
         if (t) {
@@ -2192,10 +2374,19 @@
           t.endDate = endDate;
           t.currency = currency;
           t.estRate = estRate;
+          t.currencyRates = finalRates;
           t.proxyPeople = proxyPeople;
-          t.paymentMethods = JSON.parse(JSON.stringify(draftPaymentMethods));
+          t.paymentMethods = cleanedPms;
+          // 同步更新既有的收據支付名稱
+          if (Object.keys(renameMap).length > 0 && Array.isArray(t.receipts)) {
+            t.receipts.forEach(r => {
+              if (r.paymentMethod && renameMap[r.paymentMethod]) {
+                r.paymentMethod = renameMap[r.paymentMethod];
+              }
+            });
+          }
         }
-        showToast('行程設定已更新', 'success');
+        showToast('行程與支付設定已更新', 'success');
       } else {
         const newTrip = {
           id: uid('trip'),
@@ -2204,8 +2395,9 @@
           endDate,
           currency,
           estRate,
+          currencyRates: finalRates,
           proxyPeople,
-          paymentMethods: JSON.parse(JSON.stringify(draftPaymentMethods)),
+          paymentMethods: cleanedPms,
           paidStatus: {},
           proxyReceived: {},
           receipts: []
@@ -2254,6 +2446,19 @@
     // ==========================================
     // 9. 收據新增 / 編輯 Modal（含誰先付款切換、AI 拍照壓縮辨識 & 免稅折算）
     // ==========================================
+    function getTripPeopleOptions(trip) {
+      const set = new Set(trip?.proxyPeople || []);
+      if (window.draftReceipt) {
+        if (window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME') {
+          set.add(window.draftReceipt.paidBy);
+        }
+        (window.draftReceipt.proxyItems || []).forEach(i => {
+          if (i.person) set.add(i.person);
+        });
+      }
+      return Array.from(set).filter(Boolean);
+    }
+
     window.openReceiptModal = function(receiptId = null) {
       const trip = appState.trips.find(t => t.id === currentTripId);
       if (!trip) return;
@@ -2269,6 +2474,7 @@
             date: today,
             store: '',
             paidBy: 'ME',
+            currency: trip.currency || 'JPY',
             totalForeign: '',
             paymentMethod: pmList[0]?.name || '現金',
             billTwd: '',
@@ -2282,10 +2488,22 @@
             personalItems: []
           };
       if (!window.draftReceipt.paidBy) window.draftReceipt.paidBy = 'ME';
+      if (!window.draftReceipt.currency) window.draftReceipt.currency = trip.currency || 'JPY';
+      window.draftReceipt.defaultPersonalCategory = normalizeCategory(window.draftReceipt.defaultPersonalCategory || '樂');
 
       const isPaidByOther = window.draftReceipt.paidBy !== 'ME';
+      const isTwdCur = window.draftReceipt.currency === 'TWD';
       const hasKey = !!getStoredGeminiKey();
-      const peopleList = Array.from(new Set([...(trip.proxyPeople || []), ...(isPaidByOther ? [window.draftReceipt.paidBy] : [])]));
+      const peopleList = getTripPeopleOptions(trip);
+      const isCustomPaidBy = isPaidByOther && !peopleList.includes(window.draftReceipt.paidBy);
+
+      // 整理幣別選單順序：行程主幣別 -> TWD 台幣 -> 行程已設定其他幣別 -> 其餘幣別
+      const orderedCurrencies = Array.from(new Set([
+        trip.currency || 'JPY',
+        'TWD',
+        ...Object.keys(trip.currencyRates || {}),
+        ...CURRENCIES
+      ]));
 
       openModal(`
         <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
@@ -2312,24 +2530,29 @@
             </button>
           </div>
 
-          <!-- 他人代墊對象與金額提示區塊 -->
+          <!-- 他人代墊對象與金額提示區塊（改為下拉選擇） -->
           <div id="paid-by-other-box" class="${isPaidByOther ? '' : 'hidden'} p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-2.5">
             <div>
               <label class="block text-xs font-bold text-rose-800 mb-1">誰幫我先付的？（代墊人）*</label>
-              <input id="rec-paid-by-name" type="text" list="paid-by-people-datalist"
-                     value="${isPaidByOther ? escapeHtml(window.draftReceipt.paidBy) : ''}"
-                     oninput="window.draftReceipt.paidBy=this.value.trim()||'旅伴'; recalcReceiptDraft()"
-                     placeholder="例：琇宜（將自動與我幫對方付的項目互抵）"
-                     class="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
-              <datalist id="paid-by-people-datalist">
-                ${peopleList.map(p => `<option value="${escapeHtml(p)}"></option>`).join('')}
-              </datalist>
+              <select id="rec-paid-by-select" onchange="onDraftPaidBySelectChange(this.value)"
+                      class="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
+                ${peopleList.length === 0 ? `<option value="__NEW__" selected>＋ 請新增代墊對象</option>` : ''}
+                ${peopleList.map(p => `<option value="${escapeHtml(p)}" ${window.draftReceipt.paidBy === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}
+                ${peopleList.length > 0 ? `<option value="__NEW__" ${isCustomPaidBy ? 'selected' : ''}>＋ 新增其他對象...</option>` : ''}
+              </select>
+              <div id="rec-paid-by-custom-wrap" class="${(peopleList.length === 0 || isCustomPaidBy) ? '' : 'hidden'} mt-2">
+                <input id="rec-paid-by-name" type="text"
+                       value="${isCustomPaidBy ? escapeHtml(window.draftReceipt.paidBy) : ''}"
+                       oninput="window.draftReceipt.paidBy=this.value.trim(); recalcReceiptDraft()"
+                       placeholder="輸入新對象名字（儲存後會自動加入名單）"
+                       class="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
+              </div>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-rose-800 mb-1">或直接填入台幣金額 (NT$)（選填：若對方直接刷台幣，外幣可留空）</label>
+            <div id="rec-other-twd-wrap" class="${isTwdCur ? 'hidden' : ''}">
+              <label class="block text-xs font-bold text-rose-800 mb-1">或直接填入台幣金額 (NT$)（選填：若對方直接刷台幣，建議上方幣別改選 TWD）</label>
               <input id="rec-other-twd" type="number" step="0.01" value="${isPaidByOther ? (window.draftReceipt.billTwd ?? '') : ''}"
                      oninput="window.draftReceipt.billTwd=this.value; recalcReceiptDraft()"
-                     placeholder="例：環球影城 3569（留空則依外幣 × 預估匯率換算）"
+                     placeholder="留空則依外幣 × 預估匯率換算"
                      class="w-full px-3 py-2 rounded-xl border border-rose-300 bg-white text-sm font-bold">
             </div>
           </div>
@@ -2377,25 +2600,34 @@
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div class="sm:col-span-7">
+            <div class="sm:col-span-5">
               <label class="block text-xs font-semibold text-slate-600 mb-1">店家／消費說明 *</label>
-              <input id="rec-store" type="text" value="${escapeHtml(window.draftReceipt.store)}" oninput="window.draftReceipt.store=this.value" placeholder="例：環球影城門票、唐吉訶德、一蘭拉麵"
+              <input id="rec-store" type="text" value="${escapeHtml(window.draftReceipt.store)}" oninput="window.draftReceipt.store=this.value" placeholder="例：環球影城門票、唐吉訶德、機場接送"
                      class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
             </div>
-            <div class="sm:col-span-5">
-              <label id="rec-foreign-label" class="block text-xs font-semibold text-slate-600 mb-1">${isPaidByOther ? `我這份的外幣 (${escapeHtml(trip.currency)})` : `實付外幣總額 (${escapeHtml(trip.currency)}) *`}</label>
+            <div class="sm:col-span-3">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">消費幣別</label>
+              <select id="rec-currency" onchange="onDraftCurrencyChange(this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-sm font-bold bg-white">
+                ${orderedCurrencies.map(c => `<option value="${c}" ${window.draftReceipt.currency === c ? 'selected' : ''}>${c === 'TWD' ? '🇹🇼 TWD (台幣)' : c}</option>`).join('')}
+              </select>
+            </div>
+            <div class="sm:col-span-4">
+              <label id="rec-foreign-label" class="block text-xs font-semibold text-slate-600 mb-1">${isTwdCur ? '實付台幣總額 (NT$) *' : (isPaidByOther ? `我這份的外幣 (${escapeHtml(window.draftReceipt.currency)})` : `實付外幣總額 (${escapeHtml(window.draftReceipt.currency)}) *`)}</label>
               <input id="rec-total-foreign" type="number" step="0.01" value="${window.draftReceipt.totalForeign}" oninput="window.draftReceipt.totalForeign=this.value; recalcReceiptDraft()" placeholder="0"
                      class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-800">
             </div>
           </div>
 
-          <!-- 即時台幣輸入區（僅⚡即時台幣且我先付時顯示） -->
+          <!-- 幣別結算提示列（台幣 1:1 或 跨國副幣別快速調匯率） -->
+          <div id="rec-currency-hint" class="hidden"></div>
+
+          <!-- 即時台幣輸入區（僅⚡即時台幣且為外幣消費時顯示） -->
           <div id="instant-twd-box" class="hidden p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
             <div class="flex items-center justify-between">
               <label class="text-xs font-bold text-teal-800">⚡ App 實扣台幣金額 (NT$)</label>
               <button type="button" onclick="applyEstRateToInstantTwd()" class="text-[11px] font-semibold text-teal-700 underline">套用預估匯率試算</button>
             </div>
-            <input id="rec-instant-twd" type="number" step="0.01" value="${window.draftReceipt.billTwd ?? ''}" oninput="window.draftReceipt.billTwd=this.value; recalcReceiptDraft()" placeholder="填入 App 當下扣款的台幣金額"
+            <input id="rec-instant-twd" type="number" step="0.01" value="${!isPaidByOther ? (window.draftReceipt.billTwd ?? '') : ''}" oninput="window.draftReceipt.billTwd=this.value; recalcReceiptDraft()" placeholder="填入 App 當下扣款的台幣金額"
                    class="w-full px-3 py-2 rounded-lg border border-teal-300 bg-white text-sm font-bold">
           </div>
 
@@ -2445,12 +2677,12 @@
           <!-- 個人分類與細分區塊 -->
           <div class="p-3.5 rounded-2xl bg-brand-50/50 border border-brand-200/70 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-slate-700">歸屬「自己」的消費分類（計入食衣住行育樂）</span>
+              <span class="text-xs font-bold text-slate-700">歸屬「自己」的消費分類</span>
               <button type="button" onclick="addDraftPersonalItem()" class="text-[11px] font-semibold text-brand-700 hover:underline">
                 ＋ 細分多筆個人品項
               </button>
             </div>
-            <div class="grid grid-cols-6 gap-1.5" id="draft-default-cat-btns">
+            <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5" id="draft-default-cat-btns">
               ${CATEGORIES.map(c => `
                 <button type="button" onclick="setDraftDefaultCat('${c.id}')" data-cat="${c.id}"
                         class="py-1.5 rounded-xl text-xs font-bold border transition flex flex-col items-center gap-0.5 ${
@@ -2477,97 +2709,72 @@
       `);
 
       toggleInstantSettlementBox();
+      updateDraftCurrencyUI();
       updateAdjustControlsUI();
       renderDraftProxyList();
       renderDraftPersonalList();
       recalcReceiptDraft();
     };
 
-    window.setDraftPayerMode = function(mode) {
+    window.onDraftCurrencyChange = function(cur) {
+      if (!window.draftReceipt) return;
+      window.draftReceipt.currency = cur;
+      if (cur === 'TWD') {
+        window.draftReceipt.billTwd = '';
+      }
+      updateDraftCurrencyUI();
+      toggleInstantSettlementBox();
+      recalcReceiptDraft();
+    };
+
+    window.updateSecondaryCurrencyRate = function(cur, val) {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      if (!trip) return;
+      const rate = Number(val);
+      if (rate > 0) {
+        if (!trip.currencyRates) trip.currencyRates = {};
+        trip.currencyRates[cur] = rate;
+        saveState();
+        recalcReceiptDraft();
+      }
+    };
+
+    function updateDraftCurrencyUI() {
       const trip = appState.trips.find(t => t.id === currentTripId);
       if (!trip || !window.draftReceipt) return;
-      const isOther = mode === 'OTHER';
-      if (isOther) {
-        const defaultName = (trip.proxyPeople && trip.proxyPeople[0]) || '';
-        if (!window.draftReceipt.paidBy || window.draftReceipt.paidBy === 'ME') {
-          window.draftReceipt.paidBy = defaultName || '旅伴';
-        }
-        const nameInp = document.getElementById('rec-paid-by-name');
-        if (nameInp && !nameInp.value) nameInp.value = defaultName;
-      } else {
-        window.draftReceipt.paidBy = 'ME';
+      const cur = (window.draftReceipt.currency || trip.currency || 'JPY').toUpperCase();
+      const isTwd = cur === 'TWD';
+      const isOther = !!(window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME');
+
+      const fLabel = document.getElementById('rec-foreign-label');
+      if (fLabel) {
+        fLabel.textContent = isTwd
+          ? (isOther ? '對方代墊台幣 (NT$) *' : '實付台幣總額 (NT$) *')
+          : (isOther ? `我這份的外幣 (${cur})` : `實付外幣總額 (${cur}) *`);
       }
 
-      document.getElementById('payer-btn-me').className = `py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-        !isOther ? 'bg-white text-brand-700 shadow-xs' : 'text-slate-600 hover:text-slate-800'
-      }`;
-      document.getElementById('payer-btn-other').className = `py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-        isOther ? 'bg-white text-rose-600 shadow-xs' : 'text-slate-600 hover:text-slate-800'
-      }`;
+      document.getElementById('rec-other-twd-wrap')?.classList.toggle('hidden', isTwd);
 
-      document.getElementById('paid-by-other-box')?.classList.toggle('hidden', !isOther);
-      document.getElementById('rec-proxy-section')?.classList.toggle('hidden', isOther);
-      document.getElementById('rec-adjust-section')?.classList.toggle('hidden', isOther);
-      const pmWrap = document.getElementById('rec-pm-wrap');
-      if (pmWrap) pmWrap.className = isOther ? 'opacity-40 pointer-events-none' : '';
-      const fLabel = document.getElementById('rec-foreign-label');
-      if (fLabel) fLabel.textContent = isOther ? `我這份的外幣 (${trip.currency})` : `實付外幣總額 (${trip.currency}) *`;
-
-      toggleInstantSettlementBox();
-      recalcReceiptDraft();
-    };
-
-    window.onDraftPmChange = function(pmName) {
-      if (!window.draftReceipt) return;
-      window.draftReceipt.paymentMethod = pmName;
-      toggleInstantSettlementBox();
-      recalcReceiptDraft();
-    };
-
-    function toggleInstantSettlementBox() {
-      const trip = appState.trips.find(t => t.id === currentTripId);
-      const box = document.getElementById('instant-twd-box');
-      if (!trip || !box || !window.draftReceipt) return;
-      const isOther = window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME';
-      const pmType = getPaymentMethodType(trip, window.draftReceipt.paymentMethod);
-      if (!isOther && pmType === 'instant_twd') box.classList.remove('hidden');
-      else box.classList.add('hidden');
-    }
-
-    window.applyEstRateToInstantTwd = function() {
-      const trip = appState.trips.find(t => t.id === currentTripId);
-      if (!trip || !window.draftReceipt) return;
-      const foreign = Number(window.draftReceipt.totalForeign) || 0;
-      const est = Math.round(foreign * (Number(trip.estRate) || 0.21));
-      window.draftReceipt.billTwd = est;
-      const inp = document.getElementById('rec-instant-twd');
-      if (inp) inp.value = est;
-      recalcReceiptDraft();
-    };
-
-    window.onAdjustModeChange = function(mode) {
-      if (!window.draftReceipt) return;
-      window.draftReceipt.adjustMode = mode;
-      if (mode === 'none') window.draftReceipt.adjustFactor = 1;
-      updateAdjustControlsUI();
-      recalcReceiptDraft();
-    };
-
-    function updateAdjustControlsUI() {
-      const box = document.getElementById('adjust-controls-box');
-      const presets = document.getElementById('adjust-factor-presets');
-      const factorWrap = document.getElementById('adjust-factor-input-wrap');
-      if (!box || !window.draftReceipt) return;
-      if (window.draftReceipt.adjustMode === 'none') {
-        box.classList.add('hidden');
-      } else {
-        box.classList.remove('hidden');
-        if (window.draftReceipt.adjustMode === 'proportional') {
-          presets?.classList.add('hidden');
-          factorWrap?.classList.add('hidden');
+      const hintEl = document.getElementById('rec-currency-hint');
+      if (hintEl) {
+        if (isTwd) {
+          hintEl.className = 'px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-1.5';
+          hintEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600"></i><span>🇹🇼 台幣消費：直接以 1:1 結算，不會重複列入外幣信用卡待對帳清單。</span>`;
+        } else if (cur !== trip.currency) {
+          const curRate = getTripCurrencyRate(trip, cur);
+          hintEl.className = 'px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs text-violet-900 flex flex-wrap items-center justify-between gap-2';
+          hintEl.innerHTML = `
+            <span class="font-semibold"><i class="fa-solid fa-earth-asia text-violet-600 mr-1"></i>跨國幣別 <strong>${escapeHtml(cur)}</strong> 預估匯率：</span>
+            <div class="flex items-center gap-1.5">
+              <span>1 ${escapeHtml(cur)} ≈</span>
+              <input type="number" step="0.0001" value="${curRate}" onchange="updateSecondaryCurrencyRate('${cur}', this.value)"
+                     class="w-20 px-2 py-1 rounded-lg border border-violet-300 bg-white text-xs font-bold text-center">
+              <span>TWD</span>
+            </div>
+          `;
         } else {
-          presets?.classList.remove('hidden');
-          factorWrap?.classList.remove('hidden');
+          hintEl.className = 'hidden';
+          hintEl.innerHTML = '';
         }
       }
     }
@@ -2602,39 +2809,114 @@
       const box = document.getElementById('draft-proxy-list');
       if (!box || !window.draftReceipt || !trip) return;
 
-      const peopleOptions = Array.from(new Set([...(trip.proxyPeople || []), ...window.draftReceipt.proxyItems.map(i => i.person).filter(Boolean)]));
+      const peopleOptions = getTripPeopleOptions(trip);
 
       if (window.draftReceipt.proxyItems.length === 0) {
         box.innerHTML = `<p class="text-[11px] text-slate-400 text-center py-2 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚無代購品項，整張收據將歸類為自己的花費</p>`;
         return;
       }
 
-      box.innerHTML = window.draftReceipt.proxyItems.map((item, idx) => `
-        <div class="grid grid-cols-12 gap-1.5 items-center bg-amber-50/60 p-2 rounded-xl border border-amber-200/70">
-          <input type="text" value="${escapeHtml(item.name)}" placeholder="品項名稱"
-                 oninput="window.draftReceipt.proxyItems[${idx}].name=this.value"
-                 class="col-span-5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
-          <input type="text" list="proxy-people-datalist" value="${escapeHtml(item.person)}" placeholder="對象"
-                 oninput="window.draftReceipt.proxyItems[${idx}].person=this.value; recalcReceiptDraft()"
-                 class="col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
-          <input type="number" step="0.01" value="${item.originalPrice ?? ''}" placeholder="原價外幣"
-                 oninput="window.draftReceipt.proxyItems[${idx}].originalPrice=Number(this.value)||0; recalcReceiptDraft()"
-                 class="col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold">
-          <button type="button" onclick="removeDraftProxyItem(${idx})" class="col-span-1 text-slate-400 hover:text-rose-500 flex justify-center">
-            <i class="fa-solid fa-trash text-xs"></i>
-          </button>
-        </div>
-      `).join('') + `
-        <datalist id="proxy-people-datalist">
-          ${peopleOptions.map(p => `<option value="${escapeHtml(p)}"></option>`).join('')}
-        </datalist>
-      `;
+      box.innerHTML = window.draftReceipt.proxyItems.map((item, idx) => {
+        const useInput = !!item._customPerson || peopleOptions.length === 0;
+        return `
+          <div class="bg-amber-50/60 p-2.5 rounded-xl border border-amber-200/80 space-y-1.5">
+            <div class="grid grid-cols-12 gap-1.5 items-center">
+              <input type="text" value="${escapeHtml(item.name)}" placeholder="品項名稱"
+                     oninput="window.draftReceipt.proxyItems[${idx}].name=this.value"
+                     class="col-span-7 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+              <input type="number" step="0.01" value="${item.originalPrice ?? ''}" placeholder="原價外幣"
+                     oninput="window.draftReceipt.proxyItems[${idx}].originalPrice=Number(this.value)||0; recalcReceiptDraft()"
+                     class="col-span-4 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold">
+              <button type="button" onclick="removeDraftProxyItem(${idx})" class="col-span-1 text-slate-400 hover:text-rose-500 flex justify-center" title="刪除此項">
+                <i class="fa-solid fa-trash text-xs"></i>
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="flex items-center gap-1.5 flex-1 min-w-[150px]">
+                <span class="text-[11px] text-amber-800 font-semibold shrink-0">對象：</span>
+                ${useInput ? `
+                  <input type="text" value="${escapeHtml(item.person || '')}" placeholder="輸入新對象名字"
+                         oninput="window.draftReceipt.proxyItems[${idx}].person=this.value; recalcReceiptDraft()"
+                         class="flex-1 px-2 py-1 rounded-lg border border-amber-300 bg-white text-xs font-semibold">
+                  ${peopleOptions.length > 0 ? `
+                    <button type="button" onclick="switchProxyPersonMode(${idx}, false)" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600 hover:bg-slate-100 shrink-0" title="切回下拉名單">
+                      ↩ 名單
+                    </button>
+                  ` : ''}
+                ` : `
+                  <select onchange="onDraftProxyPersonSelect(${idx}, this.value)"
+                          class="flex-1 px-2 py-1 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-700">
+                    ${peopleOptions.map(p => `<option value="${escapeHtml(p)}" ${item.person === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}
+                    <option value="__NEW__">＋ 新增對象...</option>
+                  </select>
+                `}
+              </div>
+              <button type="button" onclick="moveProxyItemToPersonal(${idx})"
+                      class="px-2 py-1 rounded-lg bg-white hover:bg-brand-50 border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-brand-700 transition shrink-0">
+                ↩ 轉回自己
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
     }
+
+    window.onDraftProxyPersonSelect = function(idx, val) {
+      const item = window.draftReceipt?.proxyItems?.[idx];
+      if (!item) return;
+      if (val === '__NEW__') {
+        item._customPerson = true;
+        item.person = '';
+        renderDraftProxyList();
+      } else {
+        item._customPerson = false;
+        item.person = val;
+      }
+      recalcReceiptDraft();
+    };
+
+    window.switchProxyPersonMode = function(idx, isCustom) {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      const item = window.draftReceipt?.proxyItems?.[idx];
+      if (!item || !trip) return;
+      item._customPerson = isCustom;
+      if (!isCustom) {
+        const peopleOptions = getTripPeopleOptions(trip);
+        if (!peopleOptions.includes(item.person)) {
+          item.person = peopleOptions[0] || '';
+        }
+      }
+      renderDraftProxyList();
+      recalcReceiptDraft();
+    };
+
+    window.moveProxyItemToPersonal = function(idx) {
+      const item = window.draftReceipt?.proxyItems?.[idx];
+      if (!item) return;
+      window.draftReceipt.proxyItems.splice(idx, 1);
+      window.draftReceipt.personalItems.push({
+        id: uid('per'),
+        name: item.name || '個人商品',
+        category: normalizeCategory(window.draftReceipt.defaultPersonalCategory || '樂'),
+        originalPrice: Number(item.originalPrice) || 0
+      });
+      renderDraftProxyList();
+      renderDraftPersonalList();
+      recalcReceiptDraft();
+      showToast('已轉回「自己的個人品項」', 'info');
+    };
 
     window.addDraftProxyItem = function() {
       const trip = appState.trips.find(t => t.id === currentTripId);
-      const defaultPerson = (trip?.proxyPeople && trip.proxyPeople[0]) || '親友';
-      window.draftReceipt.proxyItems.push({ id: uid('pi'), name: '', person: defaultPerson, originalPrice: '' });
+      const peopleOptions = getTripPeopleOptions(trip);
+      const defaultPerson = peopleOptions[0] || '';
+      window.draftReceipt.proxyItems.push({
+        id: uid('pi'),
+        name: '',
+        person: defaultPerson,
+        originalPrice: '',
+        _customPerson: peopleOptions.length === 0
+      });
       renderDraftProxyList();
       recalcReceiptDraft();
     };
@@ -2646,36 +2928,105 @@
     };
 
     function renderDraftPersonalList() {
+      const trip = appState.trips.find(t => t.id === currentTripId);
       const box = document.getElementById('draft-personal-list');
-      if (!box || !window.draftReceipt) return;
+      if (!box || !window.draftReceipt || !trip) return;
       if (window.draftReceipt.personalItems.length === 0) {
         box.innerHTML = '';
         return;
       }
-      box.innerHTML = window.draftReceipt.personalItems.map((item, idx) => `
-        <div class="grid grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-xl border border-brand-200/70">
-          <input type="text" value="${escapeHtml(item.name)}" placeholder="個人品項"
-                 oninput="window.draftReceipt.personalItems[${idx}].name=this.value"
-                 class="col-span-5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
-          <select onchange="window.draftReceipt.personalItems[${idx}].category=this.value; recalcReceiptDraft()"
-                  class="col-span-3 px-1.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-slate-50">
-            ${CATEGORIES.map(c => `<option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.label}</option>`).join('')}
-          </select>
-          <input type="number" step="0.01" value="${item.originalPrice ?? ''}" placeholder="外幣"
-                 oninput="window.draftReceipt.personalItems[${idx}].originalPrice=Number(this.value)||0; recalcReceiptDraft()"
-                 class="col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold">
-          <button type="button" onclick="removeDraftPersonalItem(${idx})" class="col-span-1 text-slate-400 hover:text-rose-500 flex justify-center">
-            <i class="fa-solid fa-trash text-xs"></i>
-          </button>
-        </div>
-      `).join('');
+
+      const isPaidByOther = !!(window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME');
+      const peopleOptions = getTripPeopleOptions(trip);
+
+      box.innerHTML = window.draftReceipt.personalItems.map((item, idx) => {
+        const normCat = normalizeCategory(item.category || window.draftReceipt.defaultPersonalCategory || '樂');
+        return `
+          <div class="bg-white p-2.5 rounded-xl border border-brand-200/80 space-y-1.5">
+            <div class="grid grid-cols-12 gap-1.5 items-center">
+              <input type="text" value="${escapeHtml(item.name)}" placeholder="個人品項"
+                     oninput="window.draftReceipt.personalItems[${idx}].name=this.value"
+                     class="col-span-7 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+              <input type="number" step="0.01" value="${item.originalPrice ?? ''}" placeholder="外幣"
+                     oninput="window.draftReceipt.personalItems[${idx}].originalPrice=Number(this.value)||0; recalcReceiptDraft()"
+                     class="col-span-4 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold">
+              <button type="button" onclick="removeDraftPersonalItem(${idx})" class="col-span-1 text-slate-400 hover:text-rose-500 flex justify-center" title="刪除此項">
+                <i class="fa-solid fa-trash text-xs"></i>
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select onchange="window.draftReceipt.personalItems[${idx}].category=this.value; recalcReceiptDraft()"
+                      class="px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-slate-50 font-semibold text-slate-700">
+                ${CATEGORIES.map(c => `<option value="${c.id}" ${normCat === c.id ? 'selected' : ''}>分類：${c.label}</option>`).join('')}
+              </select>
+              ${!isPaidByOther ? `
+                <select onchange="if(this.value){ movePersonalItemToProxy(${idx}, this.value); this.value=''; }"
+                        class="px-2 py-1 rounded-lg border border-amber-200 bg-amber-50 text-[11px] font-semibold text-amber-800">
+                  <option value="">🏷️ 轉為代購...</option>
+                  ${peopleOptions.map(p => `<option value="${escapeHtml(p)}">代購給 ${escapeHtml(p)}</option>`).join('')}
+                  <option value="__NEW__">＋ 代購給新對象...</option>
+                </select>
+                <select onchange="if(this.value){ splitPersonalItemWithPerson(${idx}, this.value); this.value=''; }"
+                        class="px-2 py-1 rounded-lg border border-violet-200 bg-violet-50 text-[11px] font-semibold text-violet-800">
+                  <option value="">➗ 兩人平分...</option>
+                  ${peopleOptions.map(p => `<option value="${escapeHtml(p)}">與 ${escapeHtml(p)} 各一半</option>`).join('')}
+                  <option value="__NEW__">＋ 與新對象各一半...</option>
+                </select>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
     }
+
+    window.movePersonalItemToProxy = function(idx, targetPerson) {
+      const item = window.draftReceipt?.personalItems?.[idx];
+      if (!item) return;
+      const isNew = targetPerson === '__NEW__';
+      window.draftReceipt.personalItems.splice(idx, 1);
+      window.draftReceipt.proxyItems.push({
+        id: uid('pi'),
+        name: item.name || '代購商品',
+        person: isNew ? '' : targetPerson,
+        originalPrice: Number(item.originalPrice) || 0,
+        _customPerson: isNew
+      });
+      renderDraftPersonalList();
+      renderDraftProxyList();
+      recalcReceiptDraft();
+      showToast(isNew ? '已移至代購明細，請輸入新對象名字' : `已將「${item.name || '品項'}」轉為 ${targetPerson} 的代購項目`, 'success');
+    };
+
+    window.splitPersonalItemWithPerson = function(idx, targetPerson) {
+      const item = window.draftReceipt?.personalItems?.[idx];
+      if (!item) return;
+      const orig = Number(item.originalPrice) || 0;
+      const half = Math.round((orig / 2) * 100) / 100;
+      const isNew = targetPerson === '__NEW__';
+      const baseName = (item.name || '品項').replace(/\s*\(平分.*\)$/, '');
+
+      item.name = `${baseName} (平分 1/2)`;
+      item.originalPrice = half;
+
+      window.draftReceipt.proxyItems.push({
+        id: uid('pi'),
+        name: `${baseName} (平分 1/2)`,
+        person: isNew ? '' : targetPerson,
+        originalPrice: half,
+        _customPerson: isNew
+      });
+
+      renderDraftPersonalList();
+      renderDraftProxyList();
+      recalcReceiptDraft();
+      showToast(isNew ? '已對半拆帳，請輸入分帳對象名字' : `已將「${baseName}」拆分為自己與 ${targetPerson} 各一半`, 'success');
+    };
 
     window.addDraftPersonalItem = function() {
       window.draftReceipt.personalItems.push({
         id: uid('per'),
         name: '',
-        category: window.draftReceipt.defaultPersonalCategory || '樂',
+        category: normalizeCategory(window.draftReceipt.defaultPersonalCategory || '樂'),
         originalPrice: ''
       });
       renderDraftPersonalList();
@@ -2685,6 +3036,109 @@
     window.removeDraftPersonalItem = function(idx) {
       window.draftReceipt.personalItems.splice(idx, 1);
       renderDraftPersonalList();
+      recalcReceiptDraft();
+    };
+
+    window.setDraftPayerMode = function(mode) {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      if (!window.draftReceipt || !trip) return;
+      const isOther = mode === 'OTHER';
+      if (isOther) {
+        const peopleList = getTripPeopleOptions(trip);
+        if (!window.draftReceipt.paidBy || window.draftReceipt.paidBy === 'ME') {
+          window.draftReceipt.paidBy = peopleList[0] || '';
+        }
+      } else {
+        window.draftReceipt.paidBy = 'ME';
+      }
+
+      const btnMe = document.getElementById('payer-btn-me');
+      const btnOther = document.getElementById('payer-btn-other');
+      if (btnMe) btnMe.className = `py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${!isOther ? 'bg-white text-brand-700 shadow-xs' : 'text-slate-600 hover:text-slate-800'}`;
+      if (btnOther) btnOther.className = `py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${isOther ? 'bg-white text-rose-600 shadow-xs' : 'text-slate-600 hover:text-slate-800'}`;
+
+      document.getElementById('paid-by-other-box')?.classList.toggle('hidden', !isOther);
+      document.getElementById('rec-adjust-section')?.classList.toggle('hidden', isOther);
+      document.getElementById('rec-proxy-section')?.classList.toggle('hidden', isOther);
+
+      const pmWrap = document.getElementById('rec-pm-wrap');
+      if (pmWrap) pmWrap.className = isOther ? 'opacity-40 pointer-events-none' : '';
+
+      updateDraftCurrencyUI();
+      toggleInstantSettlementBox();
+      renderDraftPersonalList();
+      recalcReceiptDraft();
+    };
+
+    window.onDraftPaidBySelectChange = function(val) {
+      if (!window.draftReceipt) return;
+      const customWrap = document.getElementById('rec-paid-by-custom-wrap');
+      const customInp = document.getElementById('rec-paid-by-name');
+      if (val === '__NEW__') {
+        customWrap?.classList.remove('hidden');
+        window.draftReceipt.paidBy = (customInp?.value || '').trim();
+        customInp?.focus();
+      } else {
+        customWrap?.classList.add('hidden');
+        window.draftReceipt.paidBy = val;
+      }
+      recalcReceiptDraft();
+    };
+
+    window.onDraftPmChange = function(pmName) {
+      if (!window.draftReceipt) return;
+      window.draftReceipt.paymentMethod = pmName;
+      toggleInstantSettlementBox();
+      recalcReceiptDraft();
+    };
+
+    window.onAdjustModeChange = function(mode) {
+      if (!window.draftReceipt) return;
+      window.draftReceipt.adjustMode = mode;
+      if (mode === 'none') window.draftReceipt.adjustFactor = 1;
+      updateAdjustControlsUI();
+      recalcReceiptDraft();
+    };
+
+    function updateAdjustControlsUI() {
+      const box = document.getElementById('adjust-controls-box');
+      const presets = document.getElementById('adjust-factor-presets');
+      const factorWrap = document.getElementById('adjust-factor-input-wrap');
+      if (!box || !window.draftReceipt) return;
+      if (window.draftReceipt.adjustMode === 'none') {
+        box.classList.add('hidden');
+      } else {
+        box.classList.remove('hidden');
+        if (window.draftReceipt.adjustMode === 'proportional') {
+          presets?.classList.add('hidden');
+          factorWrap?.classList.add('hidden');
+        } else {
+          presets?.classList.remove('hidden');
+          factorWrap?.classList.remove('hidden');
+        }
+      }
+    }
+
+    function toggleInstantSettlementBox() {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      const box = document.getElementById('instant-twd-box');
+      if (!trip || !box || !window.draftReceipt) return;
+      const isTwd = (window.draftReceipt.currency || trip.currency) === 'TWD';
+      const isOther = window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME';
+      const pmType = getPaymentMethodType(trip, window.draftReceipt.paymentMethod);
+      if (!isTwd && !isOther && pmType === 'instant_twd') box.classList.remove('hidden');
+      else box.classList.add('hidden');
+    }
+
+    window.applyEstRateToInstantTwd = function() {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      if (!trip || !window.draftReceipt) return;
+      const foreign = Number(window.draftReceipt.totalForeign) || 0;
+      const rate = getTripCurrencyRate(trip, window.draftReceipt.currency);
+      const est = Math.round(foreign * rate);
+      window.draftReceipt.billTwd = est;
+      const inp = document.getElementById('rec-instant-twd');
+      if (inp) inp.value = est;
       recalcReceiptDraft();
     };
 
@@ -2698,7 +3152,7 @@
         box.innerHTML = `
           <div class="flex justify-between">
             <span class="text-rose-300 font-bold">🤝 由「${escapeHtml(calc.paidBy)}」幫我代墊</span>
-            <span class="font-bold text-rose-300">${calc.totalForeign > 0 ? `${escapeHtml(trip.currency)} ${fmtNum(calc.totalForeign)} ＝ ` : ''}NT$ ${fmtTWD(calc.totalTwd)}</span>
+            <span class="font-bold text-rose-300">${!calc.isTwd && calc.totalForeign > 0 ? `${escapeHtml(calc.currency)} ${fmtNum(calc.totalForeign)} ＝ ` : ''}NT$ ${fmtTWD(calc.totalTwd)}</span>
           </div>
           <div class="flex justify-between pt-1 border-t border-slate-700">
             <span class="text-emerald-300 font-bold">計入我的「${escapeHtml(window.draftReceipt.defaultPersonalCategory)}」花費並自動與對方互抵</span>
@@ -2710,16 +3164,16 @@
 
       box.innerHTML = `
         <div class="flex justify-between">
-          <span class="text-slate-300">總計外幣 / 台幣 (${fmtRate(calc.effectiveRate)})</span>
-          <span class="font-bold">${escapeHtml(trip.currency)} ${fmtNum(calc.totalForeign)} ＝ NT$ ${fmtTWD(calc.totalTwd)}</span>
+          <span class="text-slate-300">${calc.isTwd ? '台幣直接結算 (1:1)' : `總計外幣 / 台幣 (${fmtRate(calc.effectiveRate)})`}</span>
+          <span class="font-bold">${calc.isTwd ? `NT$ ${fmtTWD(calc.totalTwd)}` : `${escapeHtml(calc.currency)} ${fmtNum(calc.totalForeign)} ＝ NT$ ${fmtTWD(calc.totalTwd)}`}</span>
         </div>
         <div class="flex justify-between">
           <span class="text-amber-300">親友代購小計</span>
-          <span class="font-bold text-amber-300">${escapeHtml(trip.currency)} ${fmtNum(calc.proxyForeignSum)} ＝ NT$ ${fmtTWD(calc.proxyTwdSum)}</span>
+          <span class="font-bold text-amber-300">${calc.isTwd ? `NT$ ${fmtTWD(calc.proxyTwdSum)}` : `${escapeHtml(calc.currency)} ${fmtNum(calc.proxyForeignSum)} ＝ NT$ ${fmtTWD(calc.proxyTwdSum)}`}</span>
         </div>
         <div class="flex justify-between pt-1 border-t border-slate-700">
           <span class="text-emerald-300 font-bold">歸屬自己花費（${escapeHtml(window.draftReceipt.defaultPersonalCategory)}）</span>
-          <span class="font-bold text-emerald-300">${escapeHtml(trip.currency)} ${fmtNum(calc.personalForeignTotal)} ＝ NT$ ${fmtTWD(calc.personalTwdTotal)}</span>
+          <span class="font-bold text-emerald-300">${calc.isTwd ? `NT$ ${fmtTWD(calc.personalTwdTotal)}` : `${escapeHtml(calc.currency)} ${fmtNum(calc.personalForeignTotal)} ＝ NT$ ${fmtTWD(calc.personalTwdTotal)}`}</span>
         </div>
       `;
     };
@@ -2729,9 +3183,14 @@
       if (!trip || !window.draftReceipt) return;
 
       const store = (window.draftReceipt.store || '').trim();
+      const currency = (window.draftReceipt.currency || trip.currency || 'JPY').toUpperCase();
+      const isTwd = currency === 'TWD';
       const isPaidByOther = !!(window.draftReceipt.paidBy && window.draftReceipt.paidBy !== 'ME');
+      const paidBySelectVal = document.getElementById('rec-paid-by-select')?.value;
       const paidByName = isPaidByOther
-        ? (document.getElementById('rec-paid-by-name')?.value || window.draftReceipt.paidBy || '').trim()
+        ? (paidBySelectVal && paidBySelectVal !== '__NEW__'
+            ? paidBySelectVal.trim()
+            : (document.getElementById('rec-paid-by-name')?.value || window.draftReceipt.paidBy || '').trim())
         : 'ME';
       const totalForeign = Number(window.draftReceipt.totalForeign) || 0;
       const billTwdVal = (window.draftReceipt.billTwd !== '' && window.draftReceipt.billTwd !== null && !isNaN(Number(window.draftReceipt.billTwd)))
@@ -2747,11 +3206,11 @@
         return;
       }
       if (!isPaidByOther && totalForeign <= 0) {
-        showToast('請輸入大於 0 的實付外幣總額', 'error');
+        showToast(isTwd ? '請輸入大於 0 的實付台幣金額' : '請輸入大於 0 的實付外幣總額', 'error');
         return;
       }
       if (isPaidByOther && totalForeign <= 0 && (!billTwdVal || billTwdVal <= 0)) {
-        showToast('請輸入外幣金額或台幣金額（擇一即可）', 'error');
+        showToast('請輸入消費金額', 'error');
         return;
       }
 
@@ -2760,17 +3219,19 @@
         ...window.draftReceipt,
         id: window.draftReceipt.id || uid('r'),
         store,
+        currency,
         paidBy: paidByName,
         paymentMethod: isPaidByOther ? '他人代墊' : window.draftReceipt.paymentMethod,
         totalForeign,
-        billTwd: (isPaidByOther || pmType === 'instant_twd' || pmType === 'credit') ? billTwdVal : null,
+        billTwd: isTwd ? null : ((isPaidByOther || pmType === 'instant_twd' || pmType === 'credit') ? billTwdVal : null),
         feeTwd: Number(window.draftReceipt.feeTwd) || 0,
+        defaultPersonalCategory: normalizeCategory(window.draftReceipt.defaultPersonalCategory || '樂'),
         proxyItems: isPaidByOther ? [] : window.draftReceipt.proxyItems
           .filter(i => (Number(i.originalPrice) || 0) > 0)
-          .map(i => ({ ...i, name: (i.name || '代購商品').trim(), person: (i.person || '親友').trim(), originalPrice: Number(i.originalPrice) || 0 })),
+          .map(i => ({ id: i.id || uid('pi'), name: (i.name || '代購商品').trim(), person: (i.person || '親友').trim(), originalPrice: Number(i.originalPrice) || 0 })),
         personalItems: window.draftReceipt.personalItems
           .filter(i => (Number(i.originalPrice) || 0) > 0)
-          .map(i => ({ ...i, name: (i.name || '個人商品').trim(), originalPrice: Number(i.originalPrice) || 0 }))
+          .map(i => ({ id: i.id || uid('per'), name: (i.name || '個人商品').trim(), category: normalizeCategory(i.category || window.draftReceipt.defaultPersonalCategory), originalPrice: Number(i.originalPrice) || 0 }))
       };
 
       if (isPaidByOther && paidByName && !trip.proxyPeople.includes(paidByName)) {
@@ -2826,14 +3287,15 @@
           statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-violet-600 mr-1"></i>已壓縮 (${compressed.originalKB}KB → ${compressed.compressedKB}KB)，AI 正在判讀收據品項與免稅金額...`;
         }
 
-        const prompt = `你是一個專業的海外旅遊收據辨識助手。請仔細閱讀這張收據照片，回傳嚴格的 JSON 格式（不要包含 markdown 標記）：
+        const prompt = `你是一個專業的海外旅遊收據辨識助手。請仔細閱讀這張收據照片，並將日文、韓文、英文等外語店家與品項「全部翻譯成台灣常用的繁體中文」，回傳嚴格的 JSON 格式（不要包含 markdown 標記）：
 {
   "date": "YYYY-MM-DD（若看不出則留空字串）",
-  "store": "店家名稱（保留原名或簡要中文）",
+  "store": "店家繁體中文名稱（可於括號內附原名，例：唐吉訶德 道頓堀店）",
+  "currency": "收據幣別三碼（例如 JPY、KRW、TWD、USD、EUR、THB、HKD；若無法判斷則留空字串）",
   "totalForeign": 實付最終總額數字,
-  "taxDiscountNote": "若有免稅/折扣請簡述，例如：免稅 10% (-¥3,072)，無則留空字串",
+  "taxDiscountNote": "若有免稅/折扣請以繁體中文簡述，例如：免稅 10% (-¥3,072)，無則留空字串",
   "items": [
-    { "name": "品項名稱（可附簡短中文翻譯）", "price": 單項收據標價數字, "category": "食|衣|住|行|育|樂 擇一" }
+    { "name": "【必須翻譯為繁體中文】商品繁體中文名稱（例如：合利他命EX、喀什米爾V領毛衣、抹茶拿鐵；不可只留原文）", "price": 單項收據標價數字, "category": "食|衣|住/行|育|樂|藥妝|其他 擇一" }
   ]
 }`;
 
@@ -2854,9 +3316,9 @@
         applyScannedReceiptToDraft(parsed);
 
         if (statusEl) {
-          statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>辨識完成！請檢查金額，並將代購品項移至「代購明細」。</span>`;
+          statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>辨識並翻譯完成！可直接在下方品項點選「🏷️ 轉為代購」或「➗ 兩人平分」。</span>`;
         }
-        showToast('收據 AI 辨識成功！', 'success');
+        showToast('收據 AI 辨識與翻譯成功！', 'success');
       } catch (err) {
         console.error('AI 辨識失敗:', err);
         if (statusEl) {
@@ -2873,18 +3335,18 @@
         totalForeign: 10000,
         taxDiscountNote: '免稅 10% (-¥1,000，原價 ¥11,000)',
         items: [
-          { name: '合利他命 EX Plus (代購參考)', price: 5500, category: '樂' },
-          { name: 'EVE A 止痛藥', price: 2200, category: '樂' },
-          { name: '蒸氣眼罩 12入', price: 1100, category: '樂' },
+          { name: '合利他命 EX Plus 270錠', price: 5500, category: '藥妝' },
+          { name: 'EVE A 止痛藥', price: 2200, category: '藥妝' },
+          { name: '蒸氣眼罩 12入', price: 1100, category: '藥妝' },
           { name: '抹茶巧克力零食', price: 2200, category: '食' }
         ]
       };
       applyScannedReceiptToDraft(mock);
       const statusEl = document.getElementById('ai-scan-status');
       if (statusEl) {
-        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>已載入模擬免稅收據（自動開啟全品項按比例折算）！</span>`;
+        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>已載入模擬免稅收據！可直接在下方點「🏷️ 轉為代購」或「➗ 兩人平分」。</span>`;
       }
-      showToast('模擬掃描完成，可試著調整品項歸屬！', 'info');
+      showToast('模擬掃描完成，可試著將品項一鍵轉代購或平分！', 'info');
     };
 
     function applyScannedReceiptToDraft(parsed) {
@@ -2899,6 +3361,13 @@
         const sEl = document.getElementById('rec-store');
         if (sEl) sEl.value = parsed.store;
       }
+      if (parsed.currency && CURRENCIES.includes(String(parsed.currency).toUpperCase())) {
+        window.draftReceipt.currency = String(parsed.currency).toUpperCase();
+        const cEl = document.getElementById('rec-currency');
+        if (cEl) cEl.value = window.draftReceipt.currency;
+        updateDraftCurrencyUI();
+        toggleInstantSettlementBox();
+      }
       if (parsed.totalForeign) {
         window.draftReceipt.totalForeign = Number(parsed.totalForeign) || 0;
         const tEl = document.getElementById('rec-total-foreign');
@@ -2911,7 +3380,7 @@
       window.draftReceipt.personalItems = items.map(i => ({
         id: uid('per'),
         name: i.name || '商品',
-        category: CATEGORIES.some(c => c.id === i.category) ? i.category : '樂',
+        category: normalizeCategory(i.category || '樂'),
         originalPrice: Number(i.price) || 0
       }));
 
@@ -3106,7 +3575,7 @@
       "paymentMethod": "現金 / ICOCA / PayPay / 信用卡 / 他人代墊 等",
       "billTwd": 帳單台幣數字或 null,
       "feeTwd": 手續費數字(預設 0),
-      "defaultPersonalCategory": "食|衣|住|行|育|樂 擇一",
+      "defaultPersonalCategory": "食|衣|住/行|育|樂|藥妝|其他 擇一",
       "taxDiscountNote": "免稅或備註，無則空字串",
       "proxyItems": [
         { "name": "代購品項", "person": "對象名字", "originalPrice": 外幣金額數字 }
@@ -3181,9 +3650,9 @@
 
     window.downloadStandardImportTemplate = function() {
       const rows = [
-        ['日期', '店家/說明', '支付方式', '外幣金額', '帳單台幣(選填)', '手續費(選填)', '個人分類(食衣住行育樂)', '代購對象(選填)', '代購品項(選填)', '代購外幣(選填)'],
+        ['日期', '店家/說明', '支付方式', '外幣金額', '帳單台幣(選填)', '手續費(選填)', '個人分類(食/衣/住/行/育/樂/藥妝/其他)', '代購對象(選填)', '代購品項(選填)', '代購外幣(選填)'],
         ['2026-10-15', '一蘭拉麵', '現金', 1480, '', 0, '食', '', '', ''],
-        ['2026-10-16', '大國藥妝', '富邦 J 卡', 15000, 3180, 48, '樂', '媽媽', '合利他命', 5500]
+        ['2026-10-16', '大國藥妝', '富邦 J 卡', 15000, 3180, 48, '藥妝', '媽媽', '合利他命', 5500]
       ];
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -3230,7 +3699,7 @@
             totalForeign,
             billTwd: r[4] !== undefined && r[4] !== '' && !isNaN(Number(r[4])) ? Number(r[4]) : null,
             feeTwd: Number(r[5]) || 0,
-            defaultPersonalCategory: CATEGORIES.some(c => c.id === String(r[6] || '').trim()) ? String(r[6]).trim() : '樂',
+            defaultPersonalCategory: normalizeCategory(r[6] || '樂'),
             taxDiscountNote: '',
             proxyItems
           });
@@ -3273,7 +3742,7 @@
         adjustMode: 'none',
         adjustFactor: 1,
         taxDiscountNote: r.taxDiscountNote || '',
-        defaultPersonalCategory: CATEGORIES.some(c => c.id === r.defaultPersonalCategory) ? r.defaultPersonalCategory : '樂',
+        defaultPersonalCategory: normalizeCategory(r.defaultPersonalCategory || '樂'),
         proxyItems: (r.proxyItems || []).map(pi => ({
           id: uid('pi'),
           name: pi.name || '代購商品',
@@ -3369,13 +3838,14 @@
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1Rows), '個人消費統計');
 
       // Sheet 2: 分帳與代購互抵總表
-      const s2Rows = [['對象', '方向', '日期', '店家 / 品項', `外幣(${trip.currency})`, '套用匯率', '台幣金額(NT$)', '結算狀態']];
+      const s2Rows = [['對象', '方向', '日期', '店家 / 品項', '幣別', '原幣金額', '套用匯率', '台幣金額(NT$)', '結算狀態']];
       Object.values(stats.proxyByPerson).forEach(g => {
         g.items.forEach(it => {
           s2Rows.push([
             g.person, '我幫對方付 (+)', it.date, `${it.store} - ${it.name}`,
+            it.currency || trip.currency,
             Number(it.adjustedForeign.toFixed(2)),
-            Number(it.rate.toFixed(4)),
+            it.isTwd ? 1 : Number(it.rate.toFixed(4)),
             Math.round(it.twd),
             g.isPaid ? '已結清' : '未結清'
           ]);
@@ -3383,8 +3853,9 @@
         g.payableItems.forEach(it => {
           s2Rows.push([
             g.person, '對方幫我代墊 (-)', it.date, it.store,
+            it.currency || trip.currency,
             it.foreignAmount > 0 ? Number(it.foreignAmount.toFixed(2)) : '',
-            it.foreignAmount > 0 ? Number(it.rate.toFixed(4)) : '台幣結算',
+            it.isTwd ? 1 : (it.foreignAmount > 0 ? Number(it.rate.toFixed(4)) : '台幣結算'),
             -Math.round(it.twd),
             g.isPaid ? '已結清' : '未結清'
           ]);
@@ -3393,7 +3864,7 @@
           ? `對方應給我 NT$${g.dueRounded}`
           : (g.dueRounded < 0 ? `我應給對方 NT$${Math.abs(g.dueRounded)}` : '互抵打平');
         s2Rows.push([
-          `${g.person} 互抵小計`, netLabel, '', '', '', '',
+          `${g.person} 互抵小計`, netLabel, '', '', '', '', '',
           g.dueRounded,
           g.receivedTwd !== null ? `實結 NT$${g.receivedTwd} (差額 ${g.tipTwd >= 0 ? '+' : ''}${g.tipTwd})` : (g.isPaid ? '已結清' : '未結清')
         ]);
@@ -3401,12 +3872,12 @@
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s2Rows), '分帳與代購互抵總表');
 
       // Sheet 3: 完整收據明細
-      const s3Rows = [['日期', '店家', '付款人', '支付方式', `實付外幣(${trip.currency})`, '帳單台幣', '手續費', '結算匯率', '個人台幣', '代購台幣', '免稅/折扣備註']];
+      const s3Rows = [['日期', '店家', '付款人', '支付方式', '幣別', '原幣實付', '帳單台幣', '手續費', '結算匯率', '個人台幣', '代購台幣', '免稅/折扣備註']];
       (trip.receipts || []).forEach(r => {
         const calc = calculateReceipt(r, trip);
         s3Rows.push([
-          r.date, r.store, calc.isPaidByOther ? `${calc.paidBy} (代墊)` : '自己', r.paymentMethod, calc.totalForeign,
-          r.billTwd ?? '', r.feeTwd || 0, Number(calc.effectiveRate.toFixed(4)),
+          r.date, r.store, calc.isPaidByOther ? `${calc.paidBy} (代墊)` : '自己', r.paymentMethod, calc.currency, calc.totalForeign,
+          calc.isTwd ? Math.round(calc.totalTwd) : (r.billTwd ?? ''), r.feeTwd || 0, Number(calc.effectiveRate.toFixed(4)),
           Math.round(calc.personalTwdTotal), Math.round(calc.proxyTwdSum), r.taxDiscountNote || ''
         ]);
       });
@@ -3441,7 +3912,7 @@
           </div>
 
           <div class="print-break-inside-avoid">
-            <h2 class="text-base font-bold mb-2">一、食衣住行育樂小計（不含代購）</h2>
+            <h2 class="text-base font-bold mb-2">一、消費分類小計（不含代購）</h2>
             <table>
               <thead>
                 <tr><th>分類</th><th>消費筆數</th><th>金額 (NT$)</th><th>佔比</th></tr>
@@ -3479,8 +3950,8 @@
                             <td>我幫付 (+)</td>
                             <td>${escapeHtml(it.date)}</td>
                             <td>${escapeHtml(it.store)} - ${escapeHtml(it.name)}</td>
-                            <td>${fmtNum(it.adjustedForeign)}</td>
-                            <td>${fmtRate(it.rate)}</td>
+                            <td>${escapeHtml(it.currency || trip.currency)} ${fmtNum(it.adjustedForeign)}</td>
+                            <td>${it.isTwd ? '1.0000' : fmtRate(it.rate)}</td>
                             <td>+NT$ ${fmtTWD(it.twd)}</td>
                           </tr>
                         `).join('')}
@@ -3489,8 +3960,8 @@
                             <td>對方代墊 (-)</td>
                             <td>${escapeHtml(it.date)}</td>
                             <td>${escapeHtml(it.store)}</td>
-                            <td>${it.foreignAmount > 0 ? fmtNum(it.foreignAmount) : '-'}</td>
-                            <td>${it.foreignAmount > 0 ? fmtRate(it.rate) : '台幣'}</td>
+                            <td>${it.foreignAmount > 0 ? `${escapeHtml(it.currency || trip.currency)} ${fmtNum(it.foreignAmount)}` : '-'}</td>
+                            <td>${it.isTwd ? '1.0000' : (it.foreignAmount > 0 ? fmtRate(it.rate) : '台幣')}</td>
                             <td>-NT$ ${fmtTWD(it.twd)}</td>
                           </tr>
                         `).join('')}
@@ -3505,7 +3976,7 @@
           <div class="print-page-break">
             <h2 class="text-base font-bold mb-2">三、完整消費與對帳明細</h2>
             <table>
-              <thead><tr><th>日期</th><th>店家</th><th>付款人 / 方式</th><th>實付外幣</th><th>結算台幣</th><th>個人台幣</th><th>代購台幣</th></tr></thead>
+              <thead><tr><th>日期</th><th>店家</th><th>付款人 / 方式</th><th>原幣金額</th><th>結算台幣</th><th>個人台幣</th><th>代購台幣</th></tr></thead>
               <tbody>
                 ${(trip.receipts || []).map(r => {
                   const calc = calculateReceipt(r, trip);
@@ -3514,7 +3985,7 @@
                       <td>${escapeHtml(r.date)}</td>
                       <td>${escapeHtml(r.store)}</td>
                       <td>${calc.isPaidByOther ? `${escapeHtml(calc.paidBy)} 代墊` : escapeHtml(r.paymentMethod)}</td>
-                      <td>${calc.totalForeign > 0 ? fmtNum(calc.totalForeign) : '-'}</td>
+                      <td>${calc.totalForeign > 0 ? `${escapeHtml(calc.currency)} ${fmtNum(calc.totalForeign)}` : '-'}</td>
                       <td>NT$ ${fmtTWD(calc.totalTwd)}</td>
                       <td>NT$ ${fmtTWD(calc.personalTwdTotal)}</td>
                       <td>NT$ ${fmtTWD(calc.proxyTwdSum)}</td>
@@ -3623,7 +4094,13 @@
             if (!t.paidStatus) t.paidStatus = {};
             if (!t.proxyReceived) t.proxyReceived = {};
             if (!Array.isArray(t.receipts)) t.receipts = [];
-            t.receipts.forEach(r => { if (!r.paidBy) r.paidBy = 'ME'; });
+            t.receipts.forEach(r => {
+              if (!r.paidBy) r.paidBy = 'ME';
+              r.defaultPersonalCategory = normalizeCategory(r.defaultPersonalCategory || '樂');
+              if (Array.isArray(r.personalItems)) {
+                r.personalItems.forEach(pi => { pi.category = normalizeCategory(pi.category || r.defaultPersonalCategory); });
+              }
+            });
           });
           appState = parsed;
           currentTripId = null;
