@@ -123,7 +123,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 id="header-app-name" class="font-bold text-slate-800 text-base sm:text-lg leading-tight truncate">PayNote</h1>
-            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.5</span>
+            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.6</span>
           </div>
           <p id="header-app-subtitle" class="text-[11px] text-slate-500 hidden sm:block truncate">出國記帳・代購分帳・信用卡對帳</p>
         </div>
@@ -174,7 +174,8 @@
     const APP_CONFIG = {
       appName: 'PayNote',                      // App 名稱（同步更新網頁標題、Logo、PDF/Excel 報表）
       subtitle: '出國記帳・代購分帳・信用卡對帳',   // 副標題
-      version: 'v0.5'                          // 版本號（方便確認朋友是否已更新至最新版）
+      version: 'v0.6',                         // 版本號（方便確認朋友是否已更新至最新版）
+      enablePersonalDemo: false
     };
 
     // 套用集中設定至頁面抬頭
@@ -246,18 +247,18 @@
       { id: '住/行', label: '住/行', color: '#0ea5e9', bg: 'bg-sky-100 text-sky-700', icon: 'fa-train-subway' },
       { id: '育', label: '育', color: '#10b981', bg: 'bg-emerald-100 text-emerald-700', icon: 'fa-ticket' },
       { id: '樂', label: '樂', color: '#eab308', bg: 'bg-amber-100 text-amber-700', icon: 'fa-bag-shopping' },
-      { id: '藥妝', label: '藥妝', color: '#8b5cf6', bg: 'bg-violet-100 text-violet-700', icon: 'fa-pills' },
-      { id: '其他', label: '其他', color: '#64748b', bg: 'bg-slate-100 text-slate-700', icon: 'fa-ellipsis' }
+      { id: '藥妝', label: '藥妝', color: '#f43f5e', bg: 'bg-rose-100 text-rose-700', icon: 'fa-prescription-bottle-medical' },
+      { id: '其他', label: '其他', color: '#64748b', bg: 'bg-slate-200 text-slate-700', icon: 'fa-ellipsis' }
     ];
 
     function normalizeCategory(cat) {
       const s = String(cat || '').trim();
-      if (s === '住' || s === '行' || s === '住行') return '住/行';
+      if (s === '住' || s === '行' || s === '住/行') return '住/行';
       if (CATEGORIES.some(c => c.id === s)) return s;
       return '其他';
     }
 
-    const CURRENCIES = ['TWD', 'JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'GBP', 'AUD', 'SGD'];
+    const CURRENCIES = ['TWD', 'JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'GBP', 'AUD', 'SGD', 'VND', 'MYR', 'CNY', 'CHF'];
 
     const DEFAULT_CURRENCY_RATES = {
       TWD: 1,
@@ -269,8 +270,22 @@
       HKD: 4.18,
       GBP: 41.0,
       AUD: 21.0,
-      SGD: 24.0
+      SGD: 24.0,
+      VND: 0.0013,
+      MYR: 7.3,
+      CNY: 4.5,
+      CHF: 36.5
     };
+
+    function getAllTripCurrencies(trip, extraCustomList = []) {
+      return Array.from(new Set([
+        ...CURRENCIES,
+        ...(Array.isArray(trip?.customCurrencies) ? trip.customCurrencies : []),
+        ...(Array.isArray(extraCustomList) ? extraCustomList : []),
+        ...Object.keys(trip?.currencyRates || {}),
+        ...(trip?.currency ? [trip.currency] : [])
+      ].map(c => String(c || '').trim().toUpperCase()).filter(Boolean)));
+    }
 
     function getTripCurrencyRate(trip, currency) {
       const cur = (currency || trip?.currency || 'JPY').toUpperCase();
@@ -362,7 +377,8 @@
         endDate: '2026-10-19',
         currency: 'JPY',
         estRate: 0.215,
-        currencyRates: { JPY: 0.215, KRW: 0.023, USD: 32.5, EUR: 35.0 },
+        currencyRates: { JPY: 0.215, KRW: 0.023, USD: 32.5, EUR: 35.0, TWD: 1 },
+        customCurrencies: [],
         paymentMethods: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS)),
         proxyPeople: ['媽媽', '同事小美', '阿哲'],
         paidStatus: { '媽媽': false, '同事小美': true, '阿哲': false },
@@ -499,6 +515,9 @@
               if (!t.currencyRates || typeof t.currencyRates !== 'object') {
                 t.currencyRates = {};
               }
+              if (!Array.isArray(t.customCurrencies)) {
+                t.customCurrencies = [];
+              }
               if (t.currency && t.currency !== 'TWD' && !t.currencyRates[t.currency]) {
                 t.currencyRates[t.currency] = Number(t.estRate) || DEFAULT_CURRENCY_RATES[t.currency] || 0.21;
               }
@@ -551,6 +570,7 @@
     window.draftReceipt = null;
     let draftPaymentMethods = [];
     let draftCurrencyRates = {};
+    let draftCustomCurrencies = [];
     let smartImportState = {
       mode: 'ai', // 'ai' | 'excel'
       targetTripId: null,
@@ -2137,8 +2157,13 @@
       draftCurrencyRates = editing && editing.currencyRates
         ? { ...editing.currencyRates }
         : { JPY: 0.21 };
+      draftCustomCurrencies = editing && Array.isArray(editing.customCurrencies)
+        ? [...editing.customCurrencies]
+        : [];
 
       const today = new Date().toISOString().slice(0, 10);
+      const selectedPrimaryCur = editing ? (editing.currency || 'JPY') : 'JPY';
+      const allForeignCurs = getAllTripCurrencies(editing, draftCustomCurrencies).filter(c => c !== 'TWD');
 
       openModal(`
         <div class="p-5 border-b border-slate-100 flex items-center justify-between">
@@ -2170,9 +2195,10 @@
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">主要當地幣別（記帳時可自由切換多國幣別／台幣）</label>
-              <select id="trip-currency" onchange="onTripPrimaryCurrencyChange(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
-                ${CURRENCIES.filter(c => c !== 'TWD').map(c => `<option value="${c}" ${(editing ? editing.currency : 'JPY') === c ? 'selected' : ''}>${c}</option>`).join('')}
+              <label class="block text-xs font-semibold text-slate-600 mb-1">主要當地幣別（記帳時可自由切換）</label>
+              <select id="trip-currency" onchange="onTripPrimaryCurrencyChange(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white font-semibold">
+                ${allForeignCurs.map(c => `<option value="${c}" ${selectedPrimaryCur === c ? 'selected' : ''}>${c}</option>`).join('')}
+                <option value="__CUSTOM__">＋ 自訂新幣別...</option>
               </select>
             </div>
             <div>
@@ -2182,19 +2208,36 @@
             </div>
           </div>
 
-          <!-- 跨國多幣別匯率設定 -->
+          <!-- 主幣別自訂新增列 -->
+          <div id="trip-custom-cur-box" class="hidden p-3 rounded-xl bg-brand-50/70 border border-brand-200 space-y-2">
+            <p class="text-xs font-bold text-brand-800"><i class="fa-solid fa-plus-circle mr-1"></i>新增自訂主要幣別</p>
+            <div class="flex flex-wrap sm:flex-nowrap gap-1.5">
+              <input id="trip-custom-cur-code" type="text" maxlength="6" placeholder="幣別代號 (如 CAD, NZD)"
+                     oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')"
+                     class="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg border border-brand-300 bg-white text-xs font-bold uppercase">
+              <input id="trip-custom-cur-rate" type="number" step="0.0001" placeholder="預估匯率 (1外幣=台幣)"
+                     class="w-32 px-2.5 py-1.5 rounded-lg border border-brand-300 bg-white text-xs">
+              <button type="button" onclick="confirmTripPrimaryCustomCurrency()" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shrink-0">確認新增</button>
+            </div>
+          </div>
+
+          <!-- 多幣別匯率管理 -->
           <div class="p-3 rounded-2xl bg-violet-50/50 border border-violet-200/70 space-y-2">
             <div class="flex items-center justify-between">
-              <p class="text-xs font-bold text-violet-900"><i class="fa-solid fa-coins text-violet-600 mr-1"></i>跨國旅程：額外幣別預估匯率（選填）</p>
+              <p class="text-xs font-bold text-violet-900"><i class="fa-solid fa-coins text-violet-600 mr-1"></i>多幣別匯率管理（跨國旅程選填）</p>
               <span class="text-[10px] text-violet-700">🇹🇼 TWD 台幣已自動支援</span>
             </div>
             <div id="trip-extra-rates-list" class="flex flex-wrap gap-1.5"></div>
-            <div class="flex gap-1.5">
-              <select id="new-rate-cur" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
-                ${CURRENCIES.filter(c => c !== 'TWD').map(c => `<option value="${c}">${c}</option>`).join('')}
+            <div class="flex flex-wrap sm:flex-nowrap gap-1.5">
+              <select id="new-rate-cur" onchange="onNewRateCurChange(this.value)" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                ${allForeignCurs.map(c => `<option value="${c}">${c}</option>`).join('')}
+                <option value="__CUSTOM__">＋ 自訂新幣別...</option>
               </select>
+              <input id="new-rate-custom-code" type="text" maxlength="6" placeholder="代號 (如 CAD)"
+                     oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')"
+                     class="hidden w-24 px-2.5 py-1.5 rounded-xl border border-violet-300 bg-white text-xs font-bold uppercase">
               <input id="new-rate-val" type="number" step="0.0001" placeholder="匯率 (如 0.023)"
-                     class="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs">
+                     class="flex-1 min-w-[90px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs">
               <button type="button" onclick="addDraftCurrencyRate()" class="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shrink-0">加入幣別</button>
             </div>
           </div>
@@ -2236,9 +2279,75 @@
     };
 
     window.onTripPrimaryCurrencyChange = function(cur) {
+      const customBox = document.getElementById('trip-custom-cur-box');
+      if (cur === '__CUSTOM__') {
+        customBox?.classList.remove('hidden');
+        document.getElementById('trip-custom-cur-code')?.focus();
+        return;
+      }
+      customBox?.classList.add('hidden');
       const rateEl = document.getElementById('trip-rate');
-      if (rateEl && DEFAULT_CURRENCY_RATES[cur]) {
-        rateEl.value = draftCurrencyRates[cur] || DEFAULT_CURRENCY_RATES[cur];
+      if (rateEl) {
+        rateEl.value = draftCurrencyRates[cur] || DEFAULT_CURRENCY_RATES[cur] || 1;
+      }
+    };
+
+    window.confirmTripPrimaryCustomCurrency = function() {
+      const codeEl = document.getElementById('trip-custom-cur-code');
+      const rateEl = document.getElementById('trip-custom-cur-rate');
+      const code = (codeEl?.value || '').trim().toUpperCase();
+      const rate = Number(rateEl?.value);
+      if (!code || code.length < 2) {
+        showToast('請輸入 2～6 碼英文幣別代號（如 CAD、NZD）', 'error');
+        return;
+      }
+      if (code === 'TWD') {
+        showToast('TWD 已內建支援，主幣別請選擇外幣', 'warning');
+        return;
+      }
+      if (!rate || rate <= 0) {
+        showToast('請輸入大於 0 的預估匯率', 'error');
+        return;
+      }
+      if (!draftCustomCurrencies.includes(code) && !CURRENCIES.includes(code)) {
+        draftCustomCurrencies.push(code);
+      }
+      draftCurrencyRates[code] = rate;
+
+      const sel = document.getElementById('trip-currency');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === code)) {
+          const opt = document.createElement('option');
+          opt.value = code;
+          opt.textContent = code;
+          sel.insertBefore(opt, sel.querySelector('option[value="__CUSTOM__"]'));
+        }
+        sel.value = code;
+      }
+      const secSel = document.getElementById('new-rate-cur');
+      if (secSel && !Array.from(secSel.options).some(o => o.value === code)) {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = code;
+        secSel.insertBefore(opt, secSel.querySelector('option[value="__CUSTOM__"]'));
+      }
+      const mainRateEl = document.getElementById('trip-rate');
+      if (mainRateEl) mainRateEl.value = rate;
+
+      if (codeEl) codeEl.value = '';
+      if (rateEl) rateEl.value = '';
+      document.getElementById('trip-custom-cur-box')?.classList.add('hidden');
+      renderDraftCurrencyRates();
+      showToast(`已新增自訂幣別 ${code}（匯率 ${rate}）`, 'success');
+    };
+
+    window.onNewRateCurChange = function(val) {
+      const codeInp = document.getElementById('new-rate-custom-code');
+      if (val === '__CUSTOM__') {
+        codeInp?.classList.remove('hidden');
+        codeInp?.focus();
+      } else {
+        codeInp?.classList.add('hidden');
       }
     };
 
@@ -2263,13 +2372,44 @@
     }
 
     window.addDraftCurrencyRate = function() {
-      const cur = document.getElementById('new-rate-cur')?.value;
+      const curSel = document.getElementById('new-rate-cur');
+      const customCodeInp = document.getElementById('new-rate-custom-code');
       const valInp = document.getElementById('new-rate-val');
+      let cur = curSel?.value;
+      if (cur === '__CUSTOM__') {
+        cur = (customCodeInp?.value || '').trim().toUpperCase();
+        if (!cur || cur.length < 2) {
+          showToast('請輸入英文幣別代號（如 CAD、NZD）', 'error');
+          return;
+        }
+        if (cur === 'TWD') {
+          showToast('TWD 已內建支援，無須另外新增', 'warning');
+          return;
+        }
+      }
       const val = Number(valInp?.value) || DEFAULT_CURRENCY_RATES[cur] || 1;
       if (!cur) return;
+      if (!draftCustomCurrencies.includes(cur) && !CURRENCIES.includes(cur)) {
+        draftCustomCurrencies.push(cur);
+        // 同步更新兩個下拉選單
+        [document.getElementById('trip-currency'), curSel].forEach(sel => {
+          if (sel && !Array.from(sel.options).some(o => o.value === cur)) {
+            const opt = document.createElement('option');
+            opt.value = cur;
+            opt.textContent = cur;
+            sel.insertBefore(opt, sel.querySelector('option[value="__CUSTOM__"]'));
+          }
+        });
+      }
       draftCurrencyRates[cur] = val;
       if (valInp) valInp.value = '';
+      if (customCodeInp) {
+        customCodeInp.value = '';
+        customCodeInp.classList.add('hidden');
+      }
+      if (curSel) curSel.value = cur;
       renderDraftCurrencyRates();
+      showToast(`已加入幣別 ${cur}（匯率 ${val}）`, 'success');
     };
 
     function renderDraftPaymentMethods() {
@@ -2342,7 +2482,8 @@
       }
       const startDate = document.getElementById('trip-start')?.value || '';
       const endDate = document.getElementById('trip-end')?.value || '';
-      const currency = document.getElementById('trip-currency')?.value || 'JPY';
+      const currencySelVal = document.getElementById('trip-currency')?.value || 'JPY';
+      const currency = currencySelVal === '__CUSTOM__' ? 'JPY' : currencySelVal;
       const estRate = Number(document.getElementById('trip-rate')?.value) || 0.21;
       const peopleRaw = document.getElementById('trip-people')?.value || '';
       const proxyPeople = peopleRaw.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
@@ -2364,7 +2505,8 @@
         return;
       }
 
-      const finalRates = { ...draftCurrencyRates, [currency]: estRate };
+      const finalRates = { ...draftCurrencyRates, [currency]: estRate, TWD: 1 };
+      const finalCustomCurs = Array.from(new Set(draftCustomCurrencies.filter(c => c && c !== 'TWD')));
 
       if (tripId) {
         const t = appState.trips.find(x => x.id === tripId);
@@ -2375,6 +2517,7 @@
           t.currency = currency;
           t.estRate = estRate;
           t.currencyRates = finalRates;
+          t.customCurrencies = finalCustomCurs;
           t.proxyPeople = proxyPeople;
           t.paymentMethods = cleanedPms;
           // 同步更新既有的收據支付名稱
@@ -2396,6 +2539,7 @@
           currency,
           estRate,
           currencyRates: finalRates,
+          customCurrencies: finalCustomCurs,
           proxyPeople,
           paymentMethods: cleanedPms,
           paidStatus: {},
@@ -2497,12 +2641,12 @@
       const peopleList = getTripPeopleOptions(trip);
       const isCustomPaidBy = isPaidByOther && !peopleList.includes(window.draftReceipt.paidBy);
 
-      // 整理幣別選單順序：行程主幣別 -> TWD 台幣 -> 行程已設定其他幣別 -> 其餘幣別
+      // 整理幣別選單順序：行程主幣別 -> TWD 台幣 -> 行程已設定其他幣別 -> 預設與自訂幣別
       const orderedCurrencies = Array.from(new Set([
         trip.currency || 'JPY',
         'TWD',
         ...Object.keys(trip.currencyRates || {}),
-        ...CURRENCIES
+        ...getAllTripCurrencies(trip)
       ]));
 
       openModal(`
@@ -2609,6 +2753,7 @@
               <label class="block text-xs font-semibold text-slate-600 mb-1">消費幣別</label>
               <select id="rec-currency" onchange="onDraftCurrencyChange(this.value)" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-sm font-bold bg-white">
                 ${orderedCurrencies.map(c => `<option value="${c}" ${window.draftReceipt.currency === c ? 'selected' : ''}>${c === 'TWD' ? '🇹🇼 TWD (台幣)' : c}</option>`).join('')}
+                <option value="__CUSTOM__">＋ 自訂新幣別...</option>
               </select>
             </div>
             <div class="sm:col-span-4">
@@ -2618,7 +2763,23 @@
             </div>
           </div>
 
-          <!-- 幣別結算提示列（台幣 1:1 或 跨國副幣別快速調匯率） -->
+          <!-- 收據內快速自訂新幣別列（不遺失表單已填資料） -->
+          <div id="rec-custom-cur-box" class="hidden p-3 rounded-xl bg-violet-50 border border-violet-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-violet-900"><i class="fa-solid fa-plus-circle mr-1"></i>快速新增自訂幣別</span>
+              <button type="button" onclick="cancelDraftCustomCurrency()" class="text-[11px] text-slate-500 hover:text-slate-700">取消</button>
+            </div>
+            <div class="flex flex-wrap sm:flex-nowrap gap-1.5">
+              <input id="rec-custom-cur-code" type="text" maxlength="6" placeholder="幣別代號 (如 CAD, NZD)"
+                     oninput="this.value=this.value.toUpperCase().replace(/[^A-Z]/g,'')"
+                     class="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-lg border border-violet-300 bg-white text-xs font-bold uppercase">
+              <input id="rec-custom-cur-rate" type="number" step="0.0001" placeholder="預估匯率 (1外幣=台幣)"
+                     class="w-32 px-2.5 py-1.5 rounded-lg border border-violet-300 bg-white text-xs">
+              <button type="button" onclick="confirmDraftCustomCurrency()" class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shrink-0">確認新增</button>
+            </div>
+          </div>
+
+          <!-- 幣別結算提示列（台幣 1:1 或 外幣快速調匯率） -->
           <div id="rec-currency-hint" class="hidden"></div>
 
           <!-- 即時台幣輸入區（僅⚡即時台幣且為外幣消費時顯示） -->
@@ -2718,6 +2879,13 @@
 
     window.onDraftCurrencyChange = function(cur) {
       if (!window.draftReceipt) return;
+      const customBox = document.getElementById('rec-custom-cur-box');
+      if (cur === '__CUSTOM__') {
+        customBox?.classList.remove('hidden');
+        document.getElementById('rec-custom-cur-code')?.focus();
+        return;
+      }
+      customBox?.classList.add('hidden');
       window.draftReceipt.currency = cur;
       if (cur === 'TWD') {
         window.draftReceipt.billTwd = '';
@@ -2727,6 +2895,65 @@
       recalcReceiptDraft();
     };
 
+    window.cancelDraftCustomCurrency = function() {
+      document.getElementById('rec-custom-cur-box')?.classList.add('hidden');
+      const sel = document.getElementById('rec-currency');
+      if (sel && window.draftReceipt) {
+        sel.value = window.draftReceipt.currency || 'JPY';
+      }
+    };
+
+    window.confirmDraftCustomCurrency = function() {
+      const trip = appState.trips.find(t => t.id === currentTripId);
+      if (!trip || !window.draftReceipt) return;
+      const codeEl = document.getElementById('rec-custom-cur-code');
+      const rateEl = document.getElementById('rec-custom-cur-rate');
+      const code = (codeEl?.value || '').trim().toUpperCase();
+      const rate = Number(rateEl?.value);
+      if (!code || code.length < 2) {
+        showToast('請輸入 2～6 碼英文幣別代號（如 CAD、NZD）', 'error');
+        return;
+      }
+      if (code === 'TWD') {
+        window.cancelDraftCustomCurrency();
+        const sel = document.getElementById('rec-currency');
+        if (sel) sel.value = 'TWD';
+        window.onDraftCurrencyChange('TWD');
+        return;
+      }
+      if (!rate || rate <= 0) {
+        showToast('請輸入大於 0 的預估匯率', 'error');
+        return;
+      }
+      if (!Array.isArray(trip.customCurrencies)) trip.customCurrencies = [];
+      if (!trip.customCurrencies.includes(code) && !CURRENCIES.includes(code)) {
+        trip.customCurrencies.push(code);
+      }
+      if (!trip.currencyRates) trip.currencyRates = {};
+      trip.currencyRates[code] = rate;
+      saveState();
+
+      const sel = document.getElementById('rec-currency');
+      if (sel) {
+        if (!Array.from(sel.options).some(o => o.value === code)) {
+          const opt = document.createElement('option');
+          opt.value = code;
+          opt.textContent = code;
+          sel.insertBefore(opt, sel.querySelector('option[value="__CUSTOM__"]'));
+        }
+        sel.value = code;
+      }
+      if (codeEl) codeEl.value = '';
+      if (rateEl) rateEl.value = '';
+      document.getElementById('rec-custom-cur-box')?.classList.add('hidden');
+
+      window.draftReceipt.currency = code;
+      updateDraftCurrencyUI();
+      toggleInstantSettlementBox();
+      recalcReceiptDraft();
+      showToast(`已新增自訂幣別 ${code}（匯率 ${rate}）`, 'success');
+    };
+
     window.updateSecondaryCurrencyRate = function(cur, val) {
       const trip = appState.trips.find(t => t.id === currentTripId);
       if (!trip) return;
@@ -2734,6 +2961,9 @@
       if (rate > 0) {
         if (!trip.currencyRates) trip.currencyRates = {};
         trip.currencyRates[cur] = rate;
+        if (cur === trip.currency) {
+          trip.estRate = rate;
+        }
         saveState();
         recalcReceiptDraft();
       }
@@ -2760,21 +2990,19 @@
         if (isTwd) {
           hintEl.className = 'px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-1.5';
           hintEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600"></i><span>🇹🇼 台幣消費：直接以 1:1 結算，不會重複列入外幣信用卡待對帳清單。</span>`;
-        } else if (cur !== trip.currency) {
+        } else {
           const curRate = getTripCurrencyRate(trip, cur);
-          hintEl.className = 'px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-xs text-violet-900 flex flex-wrap items-center justify-between gap-2';
+          const isSecondary = cur !== trip.currency;
+          hintEl.className = `px-3 py-2 rounded-xl ${isSecondary ? 'bg-violet-50 border-violet-200 text-violet-900' : 'bg-slate-50 border-slate-200 text-slate-700'} border text-xs flex flex-wrap items-center justify-between gap-2`;
           hintEl.innerHTML = `
-            <span class="font-semibold"><i class="fa-solid fa-earth-asia text-violet-600 mr-1"></i>跨國幣別 <strong>${escapeHtml(cur)}</strong> 預估匯率：</span>
+            <span class="font-semibold"><i class="fa-solid fa-earth-asia ${isSecondary ? 'text-violet-600' : 'text-brand-600'} mr-1"></i>${isSecondary ? '跨國幣別' : '預估匯率'} <strong>${escapeHtml(cur)}</strong>：</span>
             <div class="flex items-center gap-1.5">
               <span>1 ${escapeHtml(cur)} ≈</span>
               <input type="number" step="0.0001" value="${curRate}" onchange="updateSecondaryCurrencyRate('${cur}', this.value)"
-                     class="w-20 px-2 py-1 rounded-lg border border-violet-300 bg-white text-xs font-bold text-center">
+                     class="w-20 px-2 py-1 rounded-lg border ${isSecondary ? 'border-violet-300' : 'border-slate-300'} bg-white text-xs font-bold text-center">
               <span>TWD</span>
             </div>
           `;
-        } else {
-          hintEl.className = 'hidden';
-          hintEl.innerHTML = '';
         }
       }
     }
@@ -3332,6 +3560,7 @@
       const mock = {
         date: window.draftReceipt.date || '2026-10-18',
         store: '松本清 心齋橋店（模擬免稅掃描）',
+        currency: 'JPY',
         totalForeign: 10000,
         taxDiscountNote: '免稅 10% (-¥1,000，原價 ¥11,000)',
         items: [
@@ -3344,13 +3573,13 @@
       applyScannedReceiptToDraft(mock);
       const statusEl = document.getElementById('ai-scan-status');
       if (statusEl) {
-        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>已載入模擬免稅收據！可直接在下方點「🏷️ 轉為代購」或「➗ 兩人平分」。</span>`;
+        statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>已載入模擬免稅收據（自動開啟全品項按比例折算）！</span>`;
       }
-      showToast('模擬掃描完成，可試著將品項一鍵轉代購或平分！', 'info');
+      showToast('模擬掃描完成，可試著點品項轉代購或兩人平分！', 'info');
     };
 
     function applyScannedReceiptToDraft(parsed) {
-      if (!window.draftReceipt) return;
+      if (!window.draftReceipt || !parsed) return;
       if (parsed.date) {
         window.draftReceipt.date = parsed.date;
         const dEl = document.getElementById('rec-date');
@@ -3361,12 +3590,31 @@
         const sEl = document.getElementById('rec-store');
         if (sEl) sEl.value = parsed.store;
       }
-      if (parsed.currency && CURRENCIES.includes(String(parsed.currency).toUpperCase())) {
-        window.draftReceipt.currency = String(parsed.currency).toUpperCase();
-        const cEl = document.getElementById('rec-currency');
-        if (cEl) cEl.value = window.draftReceipt.currency;
-        updateDraftCurrencyUI();
-        toggleInstantSettlementBox();
+      if (parsed.currency) {
+        const detectedCur = String(parsed.currency).trim().toUpperCase();
+        if (/^[A-Z]{2,6}$/.test(detectedCur)) {
+          const trip = appState.trips.find(t => t.id === currentTripId);
+          if (trip && detectedCur !== 'TWD' && !CURRENCIES.includes(detectedCur)) {
+            if (!Array.isArray(trip.customCurrencies)) trip.customCurrencies = [];
+            if (!trip.customCurrencies.includes(detectedCur)) {
+              trip.customCurrencies.push(detectedCur);
+              saveState();
+            }
+          }
+          window.draftReceipt.currency = detectedCur;
+          const cEl = document.getElementById('rec-currency');
+          if (cEl) {
+            if (!Array.from(cEl.options).some(o => o.value === detectedCur)) {
+              const opt = document.createElement('option');
+              opt.value = detectedCur;
+              opt.textContent = detectedCur;
+              cEl.insertBefore(opt, cEl.querySelector('option[value="__CUSTOM__"]'));
+            }
+            cEl.value = detectedCur;
+          }
+          updateDraftCurrencyUI();
+          toggleInstantSettlementBox();
+        }
       }
       if (parsed.totalForeign) {
         window.draftReceipt.totalForeign = Number(parsed.totalForeign) || 0;
