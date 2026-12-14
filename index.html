@@ -123,7 +123,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 id="header-app-name" class="font-bold text-slate-800 text-base sm:text-lg leading-tight truncate">PayNote</h1>
-            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.7</span>
+            <span id="header-app-version" class="px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">v0.8</span>
           </div>
           <p id="header-app-subtitle" class="text-[11px] text-slate-500 hidden sm:block truncate">出國記帳・代購分帳・信用卡對帳</p>
         </div>
@@ -175,7 +175,7 @@
     const APP_CONFIG = {
       appName: 'PayNote',                      // App 名稱（同步更新網頁標題、Logo、PDF/Excel 報表）
       subtitle: '出國記帳・代購分帳・信用卡對帳',   // 副標題
-      version: 'v0.7',                         // 版本號（方便確認朋友是否已更新至最新版）
+      version: 'v0.8',                         // 版本號（方便確認朋友是否已更新至最新版）
       enablePersonalDemo: false,
       // 選配：若未來想讓自己與親友直接使用 Google 雲端同步，可將 Firebase Web Config 貼於此處（留 null 則維持純本機模式，也可在網頁備份視窗各自貼上）
       firebaseConfig: null
@@ -199,7 +199,12 @@
     const FIREBASE_CFG_STORAGE = 'paynote_firebase_config_v1';
     const CLOUD_AUTOSYNC_STORAGE = 'paynote_cloud_autosync_v1';
     const LOCAL_UPDATED_AT_STORAGE = 'paynote_local_updated_at_v1';
-    const GEMINI_MODEL = 'gemini-3-flash-preview';
+    // 0 元免費方案多模型自動備援清單（當主模型單日 20 次額度滿時，自動依序切換至其他免費模型）
+    const GEMINI_MODELS = [
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite'
+    ];
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'paynote-travel-app';
 
     let firebaseApp = null;
@@ -335,197 +340,251 @@
         updateCloudHeaderBadge();
       }
     }
-    initFirebase();
 
     // ==========================================
-    // 2. 常數與支付模式定義
+    // 2. 核心常數與全域狀態
     // ==========================================
     const CATEGORIES = [
-      { id: '食', label: '食', color: '#f97316', bg: 'bg-orange-100 text-orange-700', icon: 'fa-utensils' },
-      { id: '衣', label: '衣', color: '#ec4899', bg: 'bg-pink-100 text-pink-700', icon: 'fa-shirt' },
-      { id: '住/行', label: '住/行', color: '#0ea5e9', bg: 'bg-sky-100 text-sky-700', icon: 'fa-train-subway' },
-      { id: '育/樂', label: '育/樂', color: '#10b981', bg: 'bg-emerald-100 text-emerald-700', icon: 'fa-ticket' },
-      { id: '藥妝', label: '藥妝', color: '#f43f5e', bg: 'bg-rose-100 text-rose-700', icon: 'fa-prescription-bottle-medical' },
-      { id: '伴手禮', label: '伴手禮', color: '#8b5cf6', bg: 'bg-violet-100 text-violet-700', icon: 'fa-gift' },
-      { id: '其他', label: '其他', color: '#64748b', bg: 'bg-slate-200 text-slate-700', icon: 'fa-ellipsis' }
+      { id: '食', label: '食', icon: 'fa-utensils', color: '#f97316', bg: 'bg-orange-50 text-orange-700' },
+      { id: '衣', label: '衣', icon: 'fa-shirt', color: '#ec4899', bg: 'bg-pink-50 text-pink-700' },
+      { id: '住/行', label: '住/行', icon: 'fa-train-subway', color: '#3b82f6', bg: 'bg-blue-50 text-blue-700' },
+      { id: '育/樂', label: '育/樂', icon: 'fa-ticket', color: '#14b8a6', bg: 'bg-teal-50 text-teal-700' },
+      { id: '藥妝', label: '藥妝', icon: 'fa-pills', color: '#10b981', bg: 'bg-emerald-50 text-emerald-700' },
+      { id: '伴手禮', label: '伴手禮', icon: 'fa-gift', color: '#a855f7', bg: 'bg-purple-50 text-purple-700' },
+      { id: '其他', label: '其他', icon: 'fa-ellipsis', color: '#64748b', bg: 'bg-slate-100 text-slate-700' }
     ];
 
-    function normalizeCategory(cat) {
-      const s = String(cat || '').trim();
-      if (s === '住' || s === '行' || s === '住/行') return '住/行';
-      if (s === '育' || s === '樂' || s === '育/樂') return '育/樂';
-      if (s === '送禮' || s === '伴手禮') return '伴手禮';
-      if (CATEGORIES.some(c => c.id === s)) return s;
-      return '其他';
-    }
+    const DEFAULT_PAYMENT_METHODS = [
+      { name: '現金', type: 'foreign_direct', customRate: null },
+      { name: 'ICOCA / Suica', type: 'foreign_direct', customRate: null },
+      { name: '玉山wallet', type: 'foreign_direct', customRate: null },
+      { name: '信用卡', type: 'credit', customRate: null }
+    ];
 
-    const CURRENCIES = ['TWD', 'JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'GBP', 'AUD', 'SGD', 'VND', 'MYR', 'CNY', 'CHF'];
+    const PAYMENT_TYPE_META = {
+      foreign_direct: { label: '外幣直扣', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200' },
+      instant_twd: { label: '即時台幣', badgeClass: 'bg-teal-50 text-teal-700 border-teal-200' },
+      credit: { label: '信用卡對帳', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+      other: { label: '他人代墊', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' }
+    };
 
     const DEFAULT_CURRENCY_RATES = {
-      TWD: 1,
       JPY: 0.21,
       KRW: 0.023,
       USD: 32.5,
       EUR: 35.0,
-      THB: 0.92,
-      HKD: 4.18,
+      THB: 0.95,
+      HKD: 4.2,
       GBP: 41.0,
       AUD: 21.0,
       SGD: 24.0,
       VND: 0.0013,
       MYR: 7.3,
       CNY: 4.5,
-      CHF: 36.5
+      CHF: 36.5,
+      TWD: 1
     };
 
-    function getAllTripCurrencies(trip, extraCustomList = []) {
-      return Array.from(new Set([
-        ...CURRENCIES,
-        ...(Array.isArray(trip?.customCurrencies) ? trip.customCurrencies : []),
-        ...(Array.isArray(extraCustomList) ? extraCustomList : []),
-        ...Object.keys(trip?.currencyRates || {}),
-        ...(trip?.currency ? [trip.currency] : [])
-      ].map(c => String(c || '').trim().toUpperCase()).filter(Boolean)));
-    }
-
-    function getTripCurrencyRate(trip, currency) {
-      const cur = (currency || trip?.currency || 'JPY').toUpperCase();
-      if (cur === 'TWD') return 1;
-      if (trip?.currencyRates && trip.currencyRates[cur] > 0) {
-        return Number(trip.currencyRates[cur]);
-      }
-      if (trip && cur === trip.currency && Number(trip.estRate) > 0) {
-        return Number(trip.estRate);
-      }
-      return DEFAULT_CURRENCY_RATES[cur] || Number(trip?.estRate) || 1;
-    }
-
-    // 四種結算類型（含他人代墊）：
-    // 'foreign_direct' = 🪙 外幣直扣（現金/外幣帳戶/ICOCA，依換匯匯率直接結算）
-    // 'instant_twd'    = ⚡ 即時台幣（全支付/台幣扣款，消費當下直接填實扣台幣）
-    // 'credit'         = 💳 信用卡對帳（外幣刷卡，等月底台幣帳單核銷）
-    // 'paid_by_other'  = 🤝 他人代墊（旅伴先幫我付，計入個人消費並於分帳自動互抵）
-    const PAYMENT_TYPE_META = {
-      foreign_direct: { label: '🪙 外幣直扣', shortDesc: '扣外幣帳戶/現金', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200' },
-      instant_twd: { label: '⚡ 即時台幣', shortDesc: '當下扣台幣結算', badgeClass: 'bg-teal-50 text-teal-700 border-teal-200' },
-      credit: { label: '💳 信用卡對帳', shortDesc: '外幣刷卡/台幣出帳', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-      paid_by_other: { label: '🤝 他人代墊', shortDesc: '對方先付/分帳互抵', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' }
+    let currentTripId = null;
+    let currentTab = 'receipts';
+    let reconcileFilterCard = 'ALL';
+    let reconcileFilterStatus = 'ALL';
+    let expandedStatCategories = {};
+    let categoryChartInstance = null;
+    let draftPaymentMethods = [];
+    let draftCurrencyRates = {};
+    let draftCustomCurrencies = [];
+    let smartImportState = {
+      mode: 'ai',
+      targetTripId: null,
+      parsedResult: null,
+      loading: false
     };
 
-    const DEFAULT_PAYMENT_METHODS = [
-      { name: '現金', type: 'foreign_direct', customRate: 0.212 },
-      { name: 'ICOCA / Suica', type: 'foreign_direct', customRate: null },
-      { name: '玉山wallet', type: 'foreign_direct', customRate: 0.211 },
-      { name: '信用卡', type: 'credit', customRate: null }
-    ];
+    // ==========================================
+    // 3. 通用工具函式與狀態存取
+    // ==========================================
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    }
 
-    function normalizePaymentMethods(methods) {
-      if (!Array.isArray(methods) || methods.length === 0) {
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtTWD(num) {
+      return Math.round(Number(num) || 0).toLocaleString('zh-TW');
+    }
+
+    function fmtNum(num) {
+      const n = Number(num) || 0;
+      return n.toLocaleString('zh-TW', { maximumFractionDigits: 2 });
+    }
+
+    function fmtRate(num) {
+      return (Number(num) || 0).toFixed(4);
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const styles = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-white',
+        info: 'bg-slate-800 text-white'
+      };
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        warning: 'fa-triangle-exclamation',
+        info: 'fa-circle-info'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 animate-fade-in ${styles[type] || styles.info}`;
+      el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} shrink-0"></i><span class="break-words">${escapeHtml(msg)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 2800);
+    }
+
+    function copyTextToClipboard(text, successMsg = '已複製到剪貼簿！') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) {
+          showToast(successMsg, 'success');
+          return;
+        }
+      } catch (e) {
+        console.warn('execCommand copy 失敗:', e);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(successMsg, 'success'))
+          .catch(() => showToast('複製失敗，請手動選取複製', 'error'));
+      } else {
+        showToast('複製失敗，請手動選取複製', 'error');
+      }
+    }
+
+    function updateAiHeaderBadge() {
+      const dot = document.getElementById('header-ai-dot');
+      if (!dot) return;
+      const hasKey = !!getStoredGeminiKey();
+      dot.className = `w-2 h-2 rounded-full ${hasKey ? 'bg-emerald-500' : 'bg-amber-400'}`;
+    }
+
+    function updateCloudHeaderBadge() {
+      const dot = document.getElementById('header-cloud-dot');
+      if (!dot) return;
+      const active = !!(firebaseReady && currentUser && !currentUser.isAnonymous && cloudAutoSyncEnabled);
+      dot.classList.toggle('hidden', !active);
+    }
+
+    function normalizeCategory(cat) {
+      const s = String(cat || '').trim();
+      if (s === '育' || s === '樂' || s === '育/樂') return '育/樂';
+      if (s === '住' || s === '行' || s === '住/行') return '住/行';
+      if (CATEGORIES.some(c => c.id === s)) return s;
+      return '其他';
+    }
+
+    function normalizePaymentMethods(list) {
+      if (!Array.isArray(list) || list.length === 0) {
         return JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS));
       }
-      return methods.map(m => {
-        if (typeof m === 'string') {
-          if (['現金', 'ICOCA / Suica', 'ICOCA', 'Suica', 'PayPay'].includes(m)) {
-            return { name: m, type: 'foreign_direct', customRate: null };
-          }
-          if (['玉山 Wallet', '全支付'].includes(m)) {
-            return { name: m, type: 'instant_twd', customRate: null };
-          }
-          return { name: m, type: 'credit', customRate: null };
+      return list.map(item => {
+        if (typeof item === 'string') {
+          const guessedType = ['現金', 'ICOCA', 'Suica', 'PayPay', '玉山wallet'].some(k => item.includes(k))
+            ? 'foreign_direct'
+            : (item.includes('台幣') ? 'instant_twd' : 'credit');
+          return { name: item, type: guessedType, customRate: null };
         }
-        let type = m.type;
-        if (type === 'instant') {
-          type = ['現金', 'ICOCA / Suica', 'ICOCA', 'Suica', 'PayPay'].includes(m.name) ? 'foreign_direct' : 'instant_twd';
-        }
-        if (!['foreign_direct', 'instant_twd', 'credit'].includes(type)) {
-          type = 'credit';
-        }
-        const customRate = m.customRate !== null && m.customRate !== undefined && m.customRate !== '' && !isNaN(Number(m.customRate))
-          ? Number(m.customRate)
-          : null;
-        return { name: m.name, type, customRate };
+        return {
+          name: String(item.name || '支付方式').trim(),
+          type: ['foreign_direct', 'instant_twd', 'credit'].includes(item.type) ? item.type : 'credit',
+          customRate: (item.customRate !== null && item.customRate !== undefined && item.customRate !== '' && !isNaN(Number(item.customRate)))
+            ? Number(item.customRate)
+            : null
+        };
       });
     }
 
-    function getPaymentMethodConfig(trip, methodName) {
-      const normalized = normalizePaymentMethods(trip ? trip.paymentMethods : []);
-      const found = normalized.find(m => m.name === methodName);
-      if (found) return found;
-      if (['現金', 'ICOCA / Suica', 'ICOCA', 'Suica', 'PayPay'].includes(methodName)) {
-        return { name: methodName, type: 'foreign_direct', customRate: null };
-      }
-      if (['全支付', '玉山 Wallet', '台幣刷卡 (行前)'].includes(methodName)) {
-        return { name: methodName, type: 'instant_twd', customRate: null };
-      }
-      return { name: methodName, type: 'credit', customRate: null };
+    function getPaymentMethodConfig(trip, pmName) {
+      const list = normalizePaymentMethods(trip?.paymentMethods);
+      return list.find(m => m.name === pmName) || null;
     }
 
-    function getPaymentMethodType(trip, methodName) {
-      return getPaymentMethodConfig(trip, methodName).type;
+    function getPaymentMethodType(trip, pmName) {
+      if (pmName === '他人代墊') return 'other';
+      const cfg = getPaymentMethodConfig(trip, pmName);
+      if (cfg) return cfg.type;
+      if (['現金', 'ICOCA', 'Suica', '玉山wallet'].some(k => String(pmName || '').includes(k))) return 'foreign_direct';
+      return 'credit';
     }
 
-    // ==========================================
-    // 3. 範例資料與資料存取（含向下相容機制）
-    // ==========================================
-    function createGenericDemoTrip() {
+    function getTripCurrencyRate(trip, currency) {
+      const cur = String(currency || trip?.currency || 'JPY').toUpperCase();
+      if (cur === 'TWD') return 1;
+      if (trip?.currencyRates && Number(trip.currencyRates[cur]) > 0) {
+        return Number(trip.currencyRates[cur]);
+      }
+      if (trip && cur === String(trip.currency || '').toUpperCase() && Number(trip.estRate) > 0) {
+        return Number(trip.estRate);
+      }
+      if (DEFAULT_CURRENCY_RATES[cur]) return DEFAULT_CURRENCY_RATES[cur];
+      return Number(trip?.estRate) || 1;
+    }
+
+    function getAllTripCurrencies(trip = null, extraCustom = []) {
+      const set = new Set(Object.keys(DEFAULT_CURRENCY_RATES));
+      if (trip?.currency) set.add(String(trip.currency).toUpperCase());
+      (trip?.customCurrencies || []).forEach(c => c && set.add(String(c).toUpperCase()));
+      Object.keys(trip?.currencyRates || {}).forEach(c => c && set.add(String(c).toUpperCase()));
+      (extraCustom || []).forEach(c => c && set.add(String(c).toUpperCase()));
+      return Array.from(set);
+    }
+
+    function createDefaultSampleTrip() {
+      const today = new Date().toISOString().slice(0, 10);
       return {
-        id: 'trip_demo_osaka_2026',
-        name: '2026 大阪五日遊（體驗範例）',
-        startDate: '2026-10-15',
-        endDate: '2026-10-19',
+        id: uid('trip'),
+        name: '東京五日遊（體驗範例）',
+        startDate: today,
+        endDate: today,
         currency: 'JPY',
-        estRate: 0.215,
-        currencyRates: { JPY: 0.215, KRW: 0.023, USD: 32.5, EUR: 35.0, TWD: 1 },
+        estRate: 0.21,
+        currencyRates: { JPY: 0.21, TWD: 1 },
         customCurrencies: [],
+        proxyPeople: ['媽媽', '旅伴小美'],
         paymentMethods: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_METHODS)),
-        proxyPeople: ['媽媽', '同事小美', '阿哲'],
-        paidStatus: { '媽媽': false, '同事小美': true, '阿哲': false },
-        proxyReceived: { '同事小美': 1500 },
+        paidStatus: {},
+        proxyReceived: {},
         receipts: [
           {
-            id: 'r_demo_1',
-            date: '2026-10-15',
-            store: '關西機場 Haruka & ICOCA 儲值',
+            id: uid('r'),
+            date: today,
+            store: '一蘭拉麵 澀谷店',
             paidBy: 'ME',
-            totalForeign: 5000,
-            paymentMethod: 'ICOCA / Suica',
-            billTwd: null,
-            feeTwd: 0,
-            includeFeeInProxy: true,
-            adjustMode: 'none',
-            adjustFactor: 1,
-            taxDiscountNote: '',
-            defaultPersonalCategory: '住/行',
-            proxyItems: [],
-            personalItems: []
-          },
-          {
-            id: 'r_demo_2',
-            date: '2026-10-16',
-            store: '唐吉訶德 道頓堀店（免稅示範）',
-            paidBy: 'ME',
-            totalForeign: 22500,
-            paymentMethod: '信用卡',
-            billTwd: 4820,
-            feeTwd: 72,
-            includeFeeInProxy: true,
-            adjustMode: 'factor',
-            adjustFactor: 0.909091,
-            taxDiscountNote: '含稅10%轉免稅 (÷1.1)',
-            defaultPersonalCategory: '育/樂',
-            proxyItems: [
-              { id: 'pi_1', name: '合利他命 EX Plus 270錠', person: '媽媽', originalPrice: 6600 },
-              { id: 'pi_2', name: '雪肌精化妝水 500ml', person: '同事小美', originalPrice: 6600 }
-            ],
-            personalItems: [
-              { id: 'per_1', name: '零食伴手禮禮盒', category: '伴手禮', originalPrice: 4400 }
-            ]
-          },
-          {
-            id: 'r_demo_3',
-            date: '2026-10-17',
-            store: '一蘭拉麵 道頓堀店',
-            paidBy: 'ME',
+            currency: 'JPY',
             totalForeign: 1480,
             paymentMethod: '現金',
             billTwd: null,
@@ -539,139 +598,85 @@
             personalItems: []
           },
           {
-            id: 'r_demo_4',
-            date: '2026-10-17',
-            store: 'UNIQLO 心齋橋旗艦店',
+            id: uid('r'),
+            date: today,
+            store: '松本清藥妝（含免稅代購範例）',
             paidBy: 'ME',
-            totalForeign: 15800,
+            currency: 'JPY',
+            totalForeign: 10000,
             paymentMethod: '信用卡',
-            billTwd: null,
-            feeTwd: 0,
+            billTwd: 2120,
+            feeTwd: 32,
             includeFeeInProxy: true,
-            adjustMode: 'none',
-            adjustFactor: 1,
-            taxDiscountNote: '',
-            defaultPersonalCategory: '衣',
-            proxyItems: [
-              { id: 'pi_3', name: '發熱衣兩件組', person: '阿哲', originalPrice: 3980 }
-            ],
-            personalItems: []
-          },
-          {
-            id: 'r_demo_5',
-            date: '2026-10-18',
-            store: '大國藥妝 心齋橋店',
-            paidBy: 'ME',
-            totalForeign: 9200,
-            paymentMethod: '玉山wallet',
-            billTwd: null,
-            feeTwd: 0,
-            includeFeeInProxy: true,
-            adjustMode: 'none',
-            adjustFactor: 1,
-            taxDiscountNote: '',
+            adjustMode: 'factor',
+            adjustFactor: 0.909091,
+            taxDiscountNote: '含稅10%轉免稅 (÷1.1)',
             defaultPersonalCategory: '藥妝',
             proxyItems: [
-              { id: 'pi_4', name: 'EVE 止痛藥 60錠', person: '媽媽', originalPrice: 1580 }
+              { id: uid('pi'), name: '合利他命 EX Plus', person: '媽媽', originalPrice: 5500 }
             ],
-            personalItems: []
-          },
-          {
-            id: 'r_demo_6',
-            date: '2026-10-16',
-            store: '環球影城門票（阿哲先幫我刷台幣，示範互抵）',
-            paidBy: '阿哲',
-            currency: 'TWD',
-            totalForeign: 3200,
-            paymentMethod: '他人代墊',
-            billTwd: 3200,
-            feeTwd: 0,
-            includeFeeInProxy: true,
-            adjustMode: 'none',
-            adjustFactor: 1,
-            taxDiscountNote: '',
-            defaultPersonalCategory: '育/樂',
-            proxyItems: [],
             personalItems: []
           }
         ]
       };
     }
 
-    function createSampleData() {
-      return { trips: [createGenericDemoTrip()] };
-    }
-
     function normalizeAppStateData(parsed) {
       if (!parsed || !Array.isArray(parsed.trips)) {
-        throw new Error('資料格式不符');
+        throw new Error('資料格式無效，缺少 trips 陣列');
       }
-      parsed.trips.forEach(t => {
-        t.paymentMethods = normalizePaymentMethods(t.paymentMethods);
-        if (!t.currencyRates || typeof t.currencyRates !== 'object') {
-          t.currencyRates = {};
-        }
-        if (!Array.isArray(t.customCurrencies)) {
-          t.customCurrencies = [];
-        }
-        if (t.currency && t.currency !== 'TWD' && !t.currencyRates[t.currency]) {
-          t.currencyRates[t.currency] = Number(t.estRate) || DEFAULT_CURRENCY_RATES[t.currency] || 0.21;
-        }
-        if (!t.paidStatus) t.paidStatus = {};
-        if (!t.proxyReceived) t.proxyReceived = {};
-        if (!Array.isArray(t.proxyPeople)) t.proxyPeople = [];
-        if (!Array.isArray(t.receipts)) t.receipts = [];
-        t.receipts.forEach(r => {
-          if (!r.paidBy) r.paidBy = 'ME';
-          if (!r.currency) {
-            r.currency = (r.paidBy !== 'ME' && (!r.totalForeign || Number(r.totalForeign) === 0) && Number(r.billTwd) > 0)
-              ? 'TWD'
-              : (t.currency || 'JPY');
-          }
-          r.defaultPersonalCategory = normalizeCategory(r.defaultPersonalCategory || '育/樂');
-          if (Array.isArray(r.personalItems)) {
-            r.personalItems.forEach(pi => {
-              pi.category = normalizeCategory(pi.category || r.defaultPersonalCategory);
-            });
-          }
-        });
-      });
-      return parsed;
+      return {
+        trips: parsed.trips.map(t => {
+          const currency = String(t.currency || 'JPY').toUpperCase();
+          const estRate = Number(t.estRate) || DEFAULT_CURRENCY_RATES[currency] || 0.21;
+          const currencyRates = { TWD: 1, [currency]: estRate, ...(t.currencyRates || {}) };
+          return {
+            id: t.id || uid('trip'),
+            name: String(t.name || '未命名行程'),
+            startDate: t.startDate || '',
+            endDate: t.endDate || '',
+            currency,
+            estRate,
+            currencyRates,
+            customCurrencies: Array.isArray(t.customCurrencies) ? t.customCurrencies : [],
+            proxyPeople: Array.isArray(t.proxyPeople) ? t.proxyPeople : [],
+            paymentMethods: normalizePaymentMethods(t.paymentMethods),
+            paidStatus: t.paidStatus && typeof t.paidStatus === 'object' ? t.paidStatus : {},
+            proxyReceived: t.proxyReceived && typeof t.proxyReceived === 'object' ? t.proxyReceived : {},
+            receipts: Array.isArray(t.receipts) ? t.receipts.map(r => ({
+              ...r,
+              id: r.id || uid('r'),
+              paidBy: r.paidBy || 'ME',
+              currency: String(r.currency || currency).toUpperCase(),
+              totalForeign: Number(r.totalForeign) || 0,
+              feeTwd: Number(r.feeTwd) || 0,
+              includeFeeInProxy: r.includeFeeInProxy !== false,
+              adjustMode: r.adjustMode || 'none',
+              adjustFactor: Number(r.adjustFactor) || 1,
+              defaultPersonalCategory: normalizeCategory(r.defaultPersonalCategory),
+              proxyItems: Array.isArray(r.proxyItems) ? r.proxyItems : [],
+              personalItems: Array.isArray(r.personalItems)
+                ? r.personalItems.map(pi => ({ ...pi, category: normalizeCategory(pi.category) }))
+                : []
+            })) : []
+          };
+        })
+      };
     }
 
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.trips)) {
-            return normalizeAppStateData(parsed);
-          }
+          return normalizeAppStateData(JSON.parse(raw));
         }
       } catch (e) {
-        console.warn('讀取本機資料失敗，載入預設資料:', e);
+        console.warn('讀取本機資料失敗，建立初始範例:', e);
       }
-      return createSampleData();
+      return { trips: [createDefaultSampleTrip()] };
     }
 
-    function scheduleAutoCloudPush() {
-      if (isApplyingCloudData || !firebaseReady || !currentUser || !db || currentUser.isAnonymous || !cloudAutoSyncEnabled) {
-        return;
-      }
-      clearTimeout(cloudPushTimer);
-      cloudPushTimer = setTimeout(async () => {
-        try {
-          const now = lastLocalUpdatedAt || new Date().toISOString();
-          await setDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'travel_ledger', 'backup_v1'), {
-            data: JSON.stringify(appState),
-            updatedAt: now
-          });
-          lastBackupTime = now;
-        } catch (err) {
-          console.warn('雲端自動同步上傳失敗:', err);
-        }
-      }, 1200);
-    }
+    let appState = loadState();
 
     function saveState() {
       try {
@@ -679,286 +684,194 @@
         lastLocalUpdatedAt = now;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
         localStorage.setItem(LOCAL_UPDATED_AT_STORAGE, now);
-        scheduleAutoCloudPush();
+
+        if (firebaseReady && currentUser && db && !currentUser.isAnonymous && cloudAutoSyncEnabled && !isApplyingCloudData) {
+          clearTimeout(cloudPushTimer);
+          cloudPushTimer = setTimeout(async () => {
+            try {
+              await setDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'travel_ledger', 'backup_v1'), {
+                data: JSON.stringify(appState),
+                updatedAt: now
+              });
+              lastBackupTime = now;
+            } catch (err) {
+              console.warn('雲端自動上傳失敗:', err);
+            }
+          }, 800);
+        }
       } catch (e) {
         console.error('儲存本機資料失敗:', e);
-        showToast('本機儲存空間不足，建議先下載 JSON 備份', 'error');
+        showToast('儲存失敗，瀏覽器空間可能已滿', 'error');
       }
     }
 
-    let appState = loadState();
-    let currentTripId = null;
-    let currentTab = 'receipts'; // 'receipts' | 'reconcile' | 'proxy' | 'stats'
-    let reconcileFilterCard = 'ALL';
-    let reconcileFilterStatus = 'ALL';
-    let categoryChartInstance = null;
-    let expandedStatCategories = {};
-
-    // 暫存編輯草稿（掛載至 window 以支援表單 inline 事件）
-    window.draftReceipt = null;
-    let draftPaymentMethods = [];
-    let draftCurrencyRates = {};
-    let draftCustomCurrencies = [];
-    let smartImportState = {
-      mode: 'ai', // 'ai' | 'excel'
-      targetTripId: null,
-      parsedResult: null,
-      loading: false
-    };
-
     // ==========================================
-    // 4. 工具函式與核心計算引擎
+    // 4. 收據精算與行程統計核心引擎
     // ==========================================
-    function uid(prefix = 'id') {
-      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-    }
-
-    function escapeHtml(str) {
-      if (str === null || str === undefined) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function fmtNum(val, decimals = 0) {
-      const n = Number(val) || 0;
-      return n.toLocaleString('zh-TW', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-    }
-
-    function fmtTWD(val) {
-      return Math.round(Number(val) || 0).toLocaleString('zh-TW');
-    }
-
-    function fmtRate(val) {
-      const n = Number(val) || 0;
-      return n.toFixed(4);
-    }
-
-    function showToast(msg, type = 'success') {
-      const container = document.getElementById('toast-container');
-      if (!container) return;
-      const el = document.createElement('div');
-      const colors = {
-        success: 'bg-slate-800 text-white border-slate-700',
-        error: 'bg-rose-600 text-white border-rose-500',
-        info: 'bg-brand-700 text-white border-brand-600',
-        warning: 'bg-amber-600 text-white border-amber-500'
-      };
-      const icons = {
-        success: 'fa-circle-check text-emerald-400',
-        error: 'fa-circle-exclamation text-white',
-        info: 'fa-circle-info text-brand-200',
-        warning: 'fa-triangle-exclamation text-amber-200'
-      };
-      el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium animate-fade-in ${colors[type] || colors.success}`;
-      el.innerHTML = `<i class="fa-solid ${icons[type] || icons.success}"></i><span class="flex-1">${escapeHtml(msg)}</span>`;
-      container.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transition = 'opacity 0.25s';
-        setTimeout(() => el.remove(), 260);
-      }, 3200);
-    }
-
-    function copyTextToClipboard(text, successMsg = '已複製到剪貼簿') {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        ta.style.top = '0';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        if (ok) {
-          showToast(successMsg, 'success');
-        } else {
-          showToast('複製失敗，請手動選取複製', 'error');
-        }
-      } catch (e) {
-        showToast('複製失敗，請手動選取複製', 'error');
-      }
-    }
-
-    function updateAiHeaderBadge() {
-      const dot = document.getElementById('header-ai-dot');
-      if (!dot) return;
-      const hasKey = !!(localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
-      dot.className = hasKey ? 'w-2 h-2 rounded-full bg-emerald-500' : 'w-2 h-2 rounded-full bg-amber-400';
-      dot.title = hasKey ? '已設定您的 Gemini API 金鑰' : '尚未設定 AI 金鑰';
-    }
-
-    function updateCloudHeaderBadge() {
-      const dot = document.getElementById('header-cloud-dot');
-      if (!dot) return;
-      const isGoogleSynced = !!(firebaseReady && currentUser && !currentUser.isAnonymous && cloudAutoSyncEnabled);
-      dot.classList.toggle('hidden', !isGoogleSynced);
-    }
-
-    // 核心收據計算引擎（支援多幣別、台幣 1:1、他人代墊、免稅/折扣折算、手續費分攤）
-    function calculateReceipt(receipt, trip) {
-      const currency = (receipt.currency || trip?.currency || 'JPY').toUpperCase();
+    function calculateReceipt(r, trip) {
+      const currency = String(r.currency || trip?.currency || 'JPY').toUpperCase();
       const isTwd = currency === 'TWD';
-      const paidBy = (receipt.paidBy || 'ME').trim();
-      const isPaidByOther = paidBy !== 'ME';
-      const totalForeign = Math.max(0, Number(receipt.totalForeign) || 0);
-      const pmConfig = getPaymentMethodConfig(trip, receipt.paymentMethod);
-      const paymentType = isPaidByOther ? 'paid_by_other' : pmConfig.type;
-      const curEstRate = getTripCurrencyRate(trip, currency);
-      const hasBillTwd = receipt.billTwd !== null && receipt.billTwd !== undefined && receipt.billTwd !== '' && !isNaN(Number(receipt.billTwd));
-      const billTwd = hasBillTwd ? Number(receipt.billTwd) : 0;
-      const feeTwd = Math.max(0, Number(receipt.feeTwd) || 0);
-      const includeFeeInProxy = receipt.includeFeeInProxy !== false;
+      const isPaidByOther = !!(r.paidBy && r.paidBy !== 'ME');
+      const paidBy = isPaidByOther ? r.paidBy : 'ME';
+      const paymentType = isPaidByOther ? 'other' : getPaymentMethodType(trip, r.paymentMethod);
+      const totalForeign = Number(r.totalForeign) || 0;
+      const billTwd = (r.billTwd !== null && r.billTwd !== undefined && r.billTwd !== '' && !isNaN(Number(r.billTwd)))
+        ? Number(r.billTwd)
+        : null;
+      const feeTwd = isTwd ? 0 : (Number(r.feeTwd) || 0);
+      const includeFeeInProxy = r.includeFeeInProxy !== false;
 
+      const baseCurrencyRate = getTripCurrencyRate(trip, currency);
+      let effectiveRate = baseCurrencyRate;
+      let proxyRate = baseCurrencyRate;
+      let totalTwd = 0;
       let isReconciled = false;
-      let effectiveRate = curEstRate;
-      let proxyRate = curEstRate;
-      let totalTwd = totalForeign * curEstRate;
 
       if (isTwd) {
-        isReconciled = true;
         effectiveRate = 1;
         proxyRate = 1;
-        totalTwd = totalForeign > 0 ? totalForeign : billTwd;
+        totalTwd = totalForeign;
+        isReconciled = true;
       } else if (isPaidByOther) {
-        if (hasBillTwd) {
-          isReconciled = true;
-          totalTwd = billTwd + feeTwd;
-          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : curEstRate;
+        if (billTwd !== null) {
+          totalTwd = billTwd;
+          effectiveRate = totalForeign > 0 ? billTwd / totalForeign : baseCurrencyRate;
           proxyRate = effectiveRate;
+          isReconciled = true;
         } else {
+          effectiveRate = baseCurrencyRate;
+          proxyRate = baseCurrencyRate;
+          totalTwd = totalForeign * effectiveRate;
           isReconciled = false;
-          totalTwd = totalForeign * curEstRate;
-          effectiveRate = curEstRate;
-          proxyRate = curEstRate;
         }
       } else if (paymentType === 'foreign_direct') {
-        isReconciled = true;
-        effectiveRate = (currency === trip.currency && pmConfig.customRate) ? pmConfig.customRate : curEstRate;
-        proxyRate = effectiveRate;
+        const pmCfg = getPaymentMethodConfig(trip, r.paymentMethod);
+        const pmRate = (pmCfg && pmCfg.customRate && currency === String(trip?.currency || '').toUpperCase())
+          ? Number(pmCfg.customRate)
+          : baseCurrencyRate;
+        effectiveRate = pmRate;
+        proxyRate = pmRate;
         totalTwd = totalForeign * effectiveRate;
+        isReconciled = true;
       } else if (paymentType === 'instant_twd') {
-        if (hasBillTwd) {
+        if (billTwd !== null) {
+          totalTwd = billTwd;
+          effectiveRate = totalForeign > 0 ? billTwd / totalForeign : baseCurrencyRate;
+          proxyRate = effectiveRate;
           isReconciled = true;
-          totalTwd = billTwd + feeTwd;
-          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : curEstRate;
-          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : curEstRate);
         } else {
+          effectiveRate = baseCurrencyRate;
+          proxyRate = baseCurrencyRate;
+          totalTwd = totalForeign * effectiveRate;
           isReconciled = false;
-          totalTwd = totalForeign * curEstRate;
-          effectiveRate = curEstRate;
-          proxyRate = curEstRate;
         }
       } else {
-        // credit card (外幣刷卡)
-        if (hasBillTwd) {
-          isReconciled = true;
+        // credit
+        if (billTwd !== null) {
           totalTwd = billTwd + feeTwd;
-          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : curEstRate;
-          proxyRate = includeFeeInProxy ? effectiveRate : (totalForeign > 0 ? billTwd / totalForeign : curEstRate);
+          effectiveRate = totalForeign > 0 ? totalTwd / totalForeign : baseCurrencyRate;
+          proxyRate = totalForeign > 0
+            ? ((includeFeeInProxy ? (billTwd + feeTwd) : billTwd) / totalForeign)
+            : baseCurrencyRate;
+          isReconciled = true;
         } else {
+          effectiveRate = baseCurrencyRate;
+          proxyRate = baseCurrencyRate;
+          totalTwd = totalForeign * effectiveRate;
           isReconciled = false;
-          totalTwd = totalForeign * curEstRate;
-          effectiveRate = curEstRate;
-          proxyRate = curEstRate;
         }
       }
 
-      // 計算免稅／折扣折算係數（他人代墊模式下全額歸屬自己，不重複拆代購）
-      const rawProxyItems = (!isPaidByOther && Array.isArray(receipt.proxyItems)) ? receipt.proxyItems : [];
-      const rawPersonalItems = Array.isArray(receipt.personalItems) ? receipt.personalItems : [];
-      const adjustMode = receipt.adjustMode || 'none';
-      const originalSum =
-        rawProxyItems.reduce((s, i) => s + (Number(i.originalPrice ?? i.amountForeign) || 0), 0) +
-        rawPersonalItems.reduce((s, i) => s + (Number(i.originalPrice ?? i.amountForeign) || 0), 0);
-
+      const rawProxy = isPaidByOther ? [] : (r.proxyItems || []);
+      const rawPersonal = r.personalItems || [];
       let appliedFactor = 1;
-      if (adjustMode === 'factor') {
-        appliedFactor = Number(receipt.adjustFactor) > 0 ? Number(receipt.adjustFactor) : 1;
-      } else if (adjustMode === 'proportional') {
-        appliedFactor = (originalSum > 0 && totalForeign > 0) ? (totalForeign / originalSum) : 1;
+      if (r.adjustMode === 'factor') {
+        appliedFactor = Number(r.adjustFactor) || 1;
+      } else if (r.adjustMode === 'proportional') {
+        const rawSum = rawProxy.reduce((s, i) => s + (Number(i.originalPrice) || 0), 0)
+          + rawPersonal.reduce((s, i) => s + (Number(i.originalPrice) || 0), 0);
+        appliedFactor = (rawSum > 0 && totalForeign > 0) ? (totalForeign / rawSum) : 1;
       }
 
-      const proxyItems = rawProxyItems.map(item => {
-        const orig = Number(item.originalPrice ?? item.amountForeign) || 0;
-        const adjForeign = orig * appliedFactor;
-        const twd = adjForeign * proxyRate;
+      const proxyItems = rawProxy.map(pi => {
+        const orig = Number(pi.originalPrice) || 0;
+        const adj = orig * appliedFactor;
+        const twd = adj * proxyRate;
         return {
-          ...item,
+          ...pi,
           originalPrice: orig,
-          adjustedForeign: adjForeign,
-          twd
+          adjustedForeign: adj,
+          appliedFactor,
+          rate: proxyRate,
+          twd,
+          isTwd,
+          currency
         };
       });
 
       const proxyForeignSum = proxyItems.reduce((s, i) => s + i.adjustedForeign, 0);
       const proxyTwdSum = proxyItems.reduce((s, i) => s + i.twd, 0);
-
-      const personalItems = rawPersonalItems.map(item => {
-        const orig = Number(item.originalPrice ?? item.amountForeign) || 0;
-        const adjForeign = orig * appliedFactor;
-        return {
-          ...item,
-          originalPrice: orig,
-          adjustedForeign: adjForeign
-        };
-      });
-
-      const explicitPersonalForeign = personalItems.reduce((s, i) => s + i.adjustedForeign, 0);
-      const remainingPersonalForeign = Math.max(0, totalForeign - proxyForeignSum - explicitPersonalForeign);
       const personalForeignTotal = Math.max(0, totalForeign - proxyForeignSum);
       const personalTwdTotal = Math.max(0, totalTwd - proxyTwdSum);
 
-      // 依比例分配個人台幣（確保個人細項加總等於 personalTwdTotal，避免手續費吸收誤差）
+      const defaultCat = normalizeCategory(r.defaultPersonalCategory || '育/樂');
       const personalBreakdown = [];
-      personalItems.forEach(item => {
-        const shareTwd = personalForeignTotal > 0
-          ? personalTwdTotal * (item.adjustedForeign / personalForeignTotal)
-          : item.adjustedForeign * effectiveRate;
-        personalBreakdown.push({
-          name: item.name || receipt.store,
-          category: normalizeCategory(item.category || receipt.defaultPersonalCategory || '育/樂'),
-          foreignAmount: item.adjustedForeign,
-          originalPrice: item.originalPrice,
-          twd: shareTwd
-        });
-      });
 
-      if (remainingPersonalForeign > 0.01 || (personalItems.length === 0 && personalTwdTotal > 0.01)) {
-        const usedTwd = personalBreakdown.reduce((s, b) => s + b.twd, 0);
-        const remTwd = Math.max(0, personalTwdTotal - usedTwd);
-        personalBreakdown.push({
-          name: personalItems.length > 0 ? '其餘個人消費' : receipt.store,
-          category: normalizeCategory(receipt.defaultPersonalCategory || '育/樂'),
-          foreignAmount: remainingPersonalForeign,
-          originalPrice: remainingPersonalForeign,
-          twd: remTwd
+      if (rawPersonal.length === 0) {
+        if (personalTwdTotal > 0 || personalForeignTotal > 0) {
+          personalBreakdown.push({
+            category: defaultCat,
+            name: r.store || '其餘個人消費',
+            foreignAmount: personalForeignTotal,
+            twd: personalTwdTotal
+          });
+        }
+      } else {
+        let listedForeign = 0;
+        let listedTwd = 0;
+        rawPersonal.forEach(p => {
+          const orig = Number(p.originalPrice) || 0;
+          const adj = orig * appliedFactor;
+          const twd = adj * effectiveRate;
+          listedForeign += adj;
+          listedTwd += twd;
+          personalBreakdown.push({
+            category: normalizeCategory(p.category || defaultCat),
+            name: p.name || r.store || '個人消費',
+            foreignAmount: adj,
+            twd
+          });
         });
+        const remForeign = personalForeignTotal - listedForeign;
+        const remTwd = personalTwdTotal - listedTwd;
+        if (remTwd > 1 || remForeign > 0.5) {
+          personalBreakdown.push({
+            category: defaultCat,
+            name: '其餘個人消費',
+            foreignAmount: Math.max(0, remForeign),
+            twd: Math.max(0, remTwd)
+          });
+        } else if (personalBreakdown.length > 0 && Math.abs(remTwd) > 0.01) {
+          personalBreakdown[0].twd = Math.max(0, personalBreakdown[0].twd + remTwd);
+        }
       }
 
       return {
         currency,
         isTwd,
-        paidBy,
         isPaidByOther,
+        paidBy,
         paymentType,
         isReconciled,
         effectiveRate,
         proxyRate,
-        appliedFactor,
         totalForeign,
         totalTwd,
+        proxyItems,
         proxyForeignSum,
         proxyTwdSum,
         personalForeignTotal,
         personalTwdTotal,
-        remainingPersonalForeign,
-        proxyItems,
         personalBreakdown
       };
     }
@@ -971,149 +884,127 @@
         categoryItems[c.id] = [];
       });
 
+      const proxyByPerson = {};
+      const ensurePerson = (person) => {
+        const key = String(person || '親友').trim();
+        if (!proxyByPerson[key]) {
+          proxyByPerson[key] = {
+            person: key,
+            items: [],
+            payableItems: [],
+            receivableTwd: 0,
+            payableTwd: 0,
+            netDueTwd: 0,
+            dueRounded: 0,
+            isPaid: !!(trip.paidStatus && trip.paidStatus[key]),
+            receivedTwd: (trip.proxyReceived && trip.proxyReceived[key] !== undefined && trip.proxyReceived[key] !== null)
+              ? Number(trip.proxyReceived[key])
+              : null,
+            tipTwd: 0,
+            hasUnreconciled: false
+          };
+        }
+        return proxyByPerson[key];
+      };
+
       let personalTotalTwd = 0;
       let proxyTotalTwd = 0;
       let paidByOtherTotalTwd = 0;
       let unreconciledCount = 0;
-      const proxyByPerson = {};
-
-      function ensurePersonGroup(personName) {
-        const person = (personName || '未指定').trim();
-        if (!proxyByPerson[person]) {
-          proxyByPerson[person] = {
-            person,
-            items: [],
-            payableItems: [],
-            totalForeign: 0,
-            receivableTwd: 0,
-            payableForeign: 0,
-            payableTwd: 0,
-            totalTwd: 0,
-            hasUnreconciled: false
-          };
-        }
-        return proxyByPerson[person];
-      }
 
       (trip.receipts || []).forEach(r => {
         const calc = calculateReceipt(r, trip);
         personalTotalTwd += calc.personalTwdTotal;
         proxyTotalTwd += calc.proxyTwdSum;
 
-        if (calc.paymentType === 'credit' && !calc.isTwd && !calc.isReconciled) {
+        if (!calc.isPaidByOther && !calc.isTwd && calc.paymentType === 'credit' && !calc.isReconciled) {
           unreconciledCount++;
         }
 
-        calc.personalBreakdown.forEach(item => {
-          const cat = normalizeCategory(item.category);
-          categoryTotals[cat] += item.twd;
+        calc.personalBreakdown.forEach(pb => {
+          const cat = normalizeCategory(pb.category);
+          categoryTotals[cat] = (categoryTotals[cat] || 0) + pb.twd;
           categoryItems[cat].push({
             receiptId: r.id,
             date: r.date || '',
             store: r.store || '',
-            name: item.name || r.store || '',
+            name: pb.name,
+            paymentMethod: calc.isPaidByOther ? `🤝 ${calc.paidBy}代墊` : r.paymentMethod,
             currency: calc.currency,
             isTwd: calc.isTwd,
-            paymentMethod: calc.isPaidByOther ? `🤝 ${calc.paidBy}代墊` : (r.paymentMethod || ''),
-            foreignAmount: item.foreignAmount || 0,
-            twd: item.twd || 0,
+            foreignAmount: pb.foreignAmount,
+            twd: pb.twd,
             isReconciled: calc.isReconciled
           });
         });
 
-        // 方向 1：我幫對方代購／先付（應收）
-        calc.proxyItems.forEach(item => {
-          const group = ensurePersonGroup(item.person);
-          group.items.push({
+        if (calc.isPaidByOther) {
+          paidByOtherTotalTwd += calc.totalTwd;
+          const g = ensurePerson(calc.paidBy);
+          g.payableTwd += calc.totalTwd;
+          if (!calc.isReconciled) g.hasUnreconciled = true;
+          g.payableItems.push({
             receiptId: r.id,
-            date: r.date,
-            store: r.store,
-            name: item.name,
-            currency: calc.currency,
-            isTwd: calc.isTwd,
-            originalPrice: item.originalPrice,
-            adjustedForeign: item.adjustedForeign,
-            appliedFactor: calc.appliedFactor,
-            taxDiscountNote: r.taxDiscountNote || '',
-            rate: calc.proxyRate,
-            twd: item.twd,
-            isReconciled: calc.isReconciled
-          });
-          group.totalForeign += item.adjustedForeign;
-          group.receivableTwd += item.twd;
-          if (!calc.isReconciled) group.hasUnreconciled = true;
-        });
-
-        // 方向 2：對方幫我代墊（應付）
-        if (calc.isPaidByOther && calc.personalTwdTotal > 0) {
-          paidByOtherTotalTwd += calc.personalTwdTotal;
-          const group = ensurePersonGroup(calc.paidBy);
-          group.payableItems.push({
-            receiptId: r.id,
-            date: r.date,
-            store: r.store,
-            currency: calc.currency,
-            isTwd: calc.isTwd,
-            category: normalizeCategory(r.defaultPersonalCategory || '育/樂'),
+            date: r.date || '',
+            store: r.store || '',
+            category: normalizeCategory(r.defaultPersonalCategory),
             foreignAmount: calc.totalForeign,
             rate: calc.effectiveRate,
-            twd: calc.personalTwdTotal,
-            isReconciled: calc.isReconciled
+            twd: calc.totalTwd,
+            isTwd: calc.isTwd,
+            currency: calc.currency
           });
-          group.payableForeign += calc.totalForeign;
-          group.payableTwd += calc.personalTwdTotal;
-          if (!calc.isReconciled) group.hasUnreconciled = true;
+        } else {
+          calc.proxyItems.forEach(pi => {
+            const g = ensurePerson(pi.person);
+            g.receivableTwd += pi.twd;
+            if (!calc.isReconciled) g.hasUnreconciled = true;
+            g.items.push({
+              receiptId: r.id,
+              date: r.date || '',
+              store: r.store || '',
+              name: pi.name,
+              originalPrice: pi.originalPrice,
+              adjustedForeign: pi.adjustedForeign,
+              appliedFactor: pi.appliedFactor,
+              rate: pi.rate,
+              twd: pi.twd,
+              isTwd: pi.isTwd,
+              currency: pi.currency
+            });
+          });
         }
       });
 
       let unpaidProxyTwd = 0;
       let unpaidPayableTwd = 0;
       let proxyTipTotalTwd = 0;
-      const paidStatus = trip.paidStatus || {};
-      const proxyReceived = trip.proxyReceived || {};
 
-      Object.values(proxyByPerson).forEach(group => {
-        const isPaid = !!paidStatus[group.person];
-        const netTwd = group.receivableTwd - group.payableTwd;
-        const dueRounded = Math.round(netTwd);
-        const rawRec = proxyReceived[group.person];
-        const hasReceived = rawRec !== undefined && rawRec !== null && rawRec !== '' && !isNaN(Number(rawRec));
-        const receivedTwd = hasReceived ? Number(rawRec) : null;
-
-        let tipTwd = 0;
-        if (hasReceived) {
-          if (dueRounded >= 0) {
-            tipTwd = receivedTwd - dueRounded;
+      Object.values(proxyByPerson).forEach(g => {
+        g.netDueTwd = g.receivableTwd - g.payableTwd;
+        g.dueRounded = Math.round(g.netDueTwd);
+        if (!g.isPaid) {
+          if (g.dueRounded > 0) unpaidProxyTwd += g.dueRounded;
+          else if (g.dueRounded < 0) unpaidPayableTwd += Math.abs(g.dueRounded);
+        }
+        if (g.receivedTwd !== null) {
+          if (g.dueRounded > 0) {
+            g.tipTwd = g.receivedTwd - g.dueRounded;
+          } else if (g.dueRounded < 0) {
+            g.tipTwd = Math.abs(g.dueRounded) - g.receivedTwd;
           } else {
-            tipTwd = Math.abs(dueRounded) - receivedTwd;
+            g.tipTwd = 0;
           }
+          proxyTipTotalTwd += g.tipTwd;
         }
-
-        group.totalTwd = netTwd;
-        group.isPaid = isPaid;
-        group.dueRounded = dueRounded;
-        group.receivedTwd = receivedTwd;
-        group.tipTwd = tipTwd;
-
-        if (!isPaid) {
-          if (dueRounded > 0) unpaidProxyTwd += dueRounded;
-          else if (dueRounded < 0) unpaidPayableTwd += Math.abs(dueRounded);
-        }
-        if (hasReceived) proxyTipTotalTwd += tipTwd;
-      });
-
-      const netPersonalTwd = personalTotalTwd - proxyTipTotalTwd;
-
-      CATEGORIES.forEach(c => {
-        categoryItems[c.id].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       });
 
       return {
         personalTotalTwd,
-        netPersonalTwd,
+        proxyTipTotalTwd,
+        netPersonalTwd: personalTotalTwd - proxyTipTotalTwd,
         proxyTotalTwd,
         paidByOtherTotalTwd,
-        proxyTipTotalTwd,
         unpaidProxyTwd,
         unpaidPayableTwd,
         unreconciledCount,
@@ -1123,49 +1014,124 @@
       };
     }
 
+    initFirebase();
+
     // ==========================================
-    // 5. Gemini API 共用呼叫引擎（含重試與圖片壓縮）
+    // 5. Gemini API 共用呼叫引擎（多模型免費備援 + 中文錯誤解析 + 圖片壓縮）
     // ==========================================
     function getStoredGeminiKey() {
       return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
     }
 
-    async function fetchGeminiWithBackoff(payload, explicitKey = null) {
-      const apiKey = explicitKey !== null ? explicitKey : getStoredGeminiKey();
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const delays = [1000, 2000, 4000];
-      let lastError = null;
+    // 將 Google API 英文錯誤轉換為清楚易懂的繁體中文提醒
+    function formatFriendlyGeminiError(rawMsg) {
+      const msg = String(rawMsg || '');
+      const lower = msg.toLowerCase();
+      if (
+        lower.includes('quota') ||
+        lower.includes('resource_exhausted') ||
+        lower.includes('rate limit') ||
+        lower.includes('429') ||
+        msg.includes('免費額度')
+      ) {
+        return '今日免費 AI 辨識額度（含所有備援模型）已全部用完！Google 將於台灣時間每日下午 3:00～4:00 自動重置（完全免費不扣款）；若急用可點上方「更換金鑰」改用另一個 Google 帳號的免費金鑰。';
+      }
+      if (
+        lower.includes('api key not valid') ||
+        lower.includes('api_key_invalid') ||
+        lower.includes('permission denied') ||
+        lower.includes('401') ||
+        lower.includes('403')
+      ) {
+        return 'AI 金鑰無效或權限不足，請點右上角「AI 設定」確認金鑰是否複製完整。';
+      }
+      if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+        return '無法連線至 Google AI 伺服器，請檢查手機網路連線後再試一次。';
+      }
+      return msg.length > 140 ? `${msg.slice(0, 140)}...` : (msg || 'AI 辨識發生未知錯誤，請稍後再試');
+    }
 
-      for (let attempt = 0; attempt <= delays.length; attempt++) {
-        try {
-          const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          if (response.ok) {
-            return await response.json();
-          }
-          const errData = await response.json().catch(() => ({}));
-          const errMsg = errData?.error?.message || `HTTP ${response.status}`;
-          if (response.status === 429 || response.status >= 500) {
-            lastError = new Error(errMsg);
-            if (attempt < delays.length) {
-              await new Promise(r => setTimeout(r, delays[attempt]));
+    async function fetchGeminiWithBackoff(payload, explicitKey = null, onModelSwitch = null) {
+      const apiKey = explicitKey !== null ? explicitKey : getStoredGeminiKey();
+      let lastError = null;
+      let hitQuotaCount = 0;
+
+      for (let mIdx = 0; mIdx < GEMINI_MODELS.length; mIdx++) {
+        const model = GEMINI_MODELS[mIdx];
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        // 每個模型最多嘗試 2 次（僅針對暫時性 5xx / 網路波動重試；429 額度滿則立刻切換下一個備援模型）
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const response = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+
+            if (response.ok) {
+              const data = await response.json();
+              data._usedModel = model;
+              return data;
+            }
+
+            const errData = await response.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${response.status}`;
+            const lowerMsg = errMsg.toLowerCase();
+
+            // 金鑰錯誤直接中止，不浪費時間嘗試其他模型
+            if (response.status === 400 || response.status === 401 || response.status === 403) {
+              if (lowerMsg.includes('api key') || lowerMsg.includes('permission') || response.status === 401 || response.status === 403) {
+                throw new Error(formatFriendlyGeminiError(errMsg));
+              }
+            }
+
+            // 單一模型額度滿 (429) 或模型暫不可用 (404) → 立即切換至下一個免費備援模型
+            if (response.status === 429 || response.status === 404 || lowerMsg.includes('quota') || lowerMsg.includes('resource_exhausted')) {
+              hitQuotaCount++;
+              lastError = new Error(errMsg);
+              const nextModel = GEMINI_MODELS[mIdx + 1];
+              if (nextModel && typeof onModelSwitch === 'function') {
+                onModelSwitch(model, nextModel);
+              }
+              break;
+            }
+
+            // 5xx 伺服器暫時忙碌 → 短暫重試一次，再失敗就換下一個模型
+            if (response.status >= 500) {
+              lastError = new Error(errMsg);
+              if (attempt === 0) {
+                await new Promise(r => setTimeout(r, 1200));
+                continue;
+              }
+              const nextModel = GEMINI_MODELS[mIdx + 1];
+              if (nextModel && typeof onModelSwitch === 'function') {
+                onModelSwitch(model, nextModel);
+              }
+              break;
+            }
+
+            throw new Error(formatFriendlyGeminiError(errMsg));
+          } catch (err) {
+            const lowerErr = String(err.message || '').toLowerCase();
+            // 若是已明確辨識出的金鑰錯誤就直接丟出
+            if (err.message && (err.message.includes('AI 金鑰無效') || err.message.includes('今日免費 AI'))) {
+              throw err;
+            }
+            lastError = err;
+            if (attempt === 0 && (lowerErr.includes('failed to fetch') || lowerErr.includes('network'))) {
+              await new Promise(r => setTimeout(r, 1200));
               continue;
             }
+            break;
           }
-          throw new Error(errMsg);
-        } catch (err) {
-          lastError = err;
-          if (attempt < delays.length && (err.message?.includes('Failed to fetch') || err.message?.includes('429'))) {
-            await new Promise(r => setTimeout(r, delays[attempt]));
-            continue;
-          }
-          throw err;
         }
       }
-      throw lastError || new Error('呼叫 Gemini API 失敗');
+
+      if (hitQuotaCount >= GEMINI_MODELS.length) {
+        throw new Error(formatFriendlyGeminiError('quota exceeded'));
+      }
+      throw new Error(formatFriendlyGeminiError(lastError?.message || '呼叫 Gemini API 失敗'));
     }
 
     function compressImageToJpegBase64(file, maxDim = 1400, quality = 0.82) {
@@ -1314,7 +1280,7 @@
                     <i id="ai-key-eye" class="fa-solid fa-eye text-sm"></i>
                   </button>
                 </div>
-                <div id="ai-key-test-status" class="text-xs hidden"></div>
+                <div id="ai-key-test-status" class="text-xs break-words hidden"></div>
               </div>
             </div>
           </div>
@@ -1384,8 +1350,8 @@
         }
       } catch (err) {
         if (statusEl) {
-          statusEl.className = 'text-xs text-rose-600 font-medium';
-          statusEl.textContent = `連線失敗：${err.message || '請確認金鑰是否複製完整'}`;
+          statusEl.className = 'text-xs text-rose-600 font-medium break-words';
+          statusEl.textContent = `連線失敗：${formatFriendlyGeminiError(err.message)}`;
         }
       } finally {
         btn.disabled = false;
@@ -2790,7 +2756,7 @@
                 免金鑰模擬試用
               </button>
             </div>
-            <div id="ai-scan-status" class="text-[11px] text-slate-500">自動壓縮省流量、翻譯為台灣繁體中文，掃描後品項可一鍵轉代購或兩人平分。</div>
+            <div id="ai-scan-status" class="text-[11px] text-slate-500 break-words leading-relaxed">自動壓縮省流量、翻譯為台灣繁體中文（支援多模型免費備援），掃描後品項可一鍵轉代購或兩人平分。</div>
           </div>
 
           <!-- 基本欄位 -->
@@ -3539,6 +3505,10 @@
             ]
           }],
           generationConfig: { responseMimeType: 'application/json' }
+        }, null, (_prevModel, nextModel) => {
+          if (statusEl) {
+            statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-violet-600 mr-1"></i>主模型今日免費額度已滿，自動切換至免費備援模型（${escapeHtml(nextModel)}）辨識中...`;
+          }
         });
 
         const text = res?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -3546,16 +3516,18 @@
         const parsed = JSON.parse(text);
         applyScannedReceiptToDraft(parsed);
 
+        const usedBackup = res._usedModel && res._usedModel !== GEMINI_MODELS[0];
         if (statusEl) {
-          statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>辨識與翻譯完成！可在下方各品項直接點「轉為代購」或「兩人平分」。</span>`;
+          statusEl.innerHTML = `<span class="text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>辨識與翻譯完成${usedBackup ? `（已自動使用免費備援模型 ${escapeHtml(res._usedModel)}）` : ''}！可在下方各品項直接點「轉為代購」或「兩人平分」。</span>`;
         }
         showToast('收據 AI 辨識與繁中翻譯成功！', 'success');
       } catch (err) {
         console.error('AI 辨識失敗:', err);
+        const friendlyMsg = formatFriendlyGeminiError(err.message);
         if (statusEl) {
-          statusEl.innerHTML = `<span class="text-rose-600 font-semibold"><i class="fa-solid fa-circle-exclamation mr-1"></i>辨識失敗：${escapeHtml(err.message)}（請確認 AI 金鑰設定）</span>`;
+          statusEl.innerHTML = `<span class="text-rose-600 font-semibold break-words"><i class="fa-solid fa-circle-exclamation mr-1"></i>${escapeHtml(friendlyMsg)}</span>`;
         }
-        showToast('AI 辨識失敗，請檢查金鑰設定或重拍清晰照片', 'error');
+        showToast(friendlyMsg.includes('今日免費') ? '今日免費額度已滿，請待重置或更換金鑰' : 'AI 辨識失敗，請檢查提示訊息', 'error');
       }
     };
 
@@ -3726,7 +3698,7 @@
             </div>
           `}
 
-          <div id="smart-import-status" class="text-xs hidden"></div>
+          <div id="smart-import-status" class="text-xs break-words hidden"></div>
 
           ${smartImportState.parsedResult ? renderSmartImportPreviewHtml(smartImportState.parsedResult) : ''}
         </div>
@@ -3820,6 +3792,11 @@
         const res = await fetchGeminiWithBackoff({
           contents: [{ role: 'user', parts: [{ text: systemPrompt }, ...parts] }],
           generationConfig: { responseMimeType: 'application/json' }
+        }, null, (_prevModel, nextModel) => {
+          if (statusEl) {
+            statusEl.className = 'text-xs text-violet-700 font-semibold p-3 rounded-xl bg-violet-50 border border-violet-200 break-words';
+            statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>主模型免費額度已滿，自動切換至備援模型（${escapeHtml(nextModel)}）整理中...`;
+          }
         });
 
         const text = res?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -3833,9 +3810,10 @@
         renderSmartImportModal();
         showToast(`成功解析 ${parsed.receipts.length} 筆消費！`, 'success');
       } catch (err) {
+        const friendlyMsg = formatFriendlyGeminiError(err.message);
         if (statusEl) {
-          statusEl.className = 'text-xs text-rose-700 font-semibold p-3 rounded-xl bg-rose-50 border border-rose-200';
-          statusEl.textContent = `解析失敗：${err.message}`;
+          statusEl.className = 'text-xs text-rose-700 font-semibold p-3 rounded-xl bg-rose-50 border border-rose-200 break-words';
+          statusEl.textContent = friendlyMsg;
         }
         showToast('AI 智慧整理失敗', 'error');
       }
